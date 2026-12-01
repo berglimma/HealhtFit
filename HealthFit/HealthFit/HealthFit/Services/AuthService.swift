@@ -933,6 +933,7 @@ final class AuthService: ObservableObject {
         AssistantSupplementNudgeEngine.reset()
         AssistantRestDayEngine.reset()
         AssistantBirthdayCongratsEngine.reset()
+        AssistantHolidayGreetingEngine.reset()
         WorkoutShareCardStore.shared.reset()
         PostWorkoutCheckInService.shared.resetForAccountDeletion()
         DailyMorningCheckInService.shared.resetForAccountDeletion()

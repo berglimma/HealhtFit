@@ -329,6 +329,15 @@ struct WorkoutPhotoCalendarView: View {
                                 .padding(3)
                         }
 
+                        // Gorrinho de Natal no dia 25/12.
+                        if calendar.component(.month, from: date) == 12,
+                           calendar.component(.day, from: date) == 25 {
+                            CalendarSantaHatBadge()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .padding(3)
+                                .allowsHitTesting(false)
+                        }
+
                         Text("\(calendar.component(.day, from: date))")
                             .font(.caption.weight(isToday || isMarked ? .bold : .medium))
                             .foregroundStyle(
@@ -662,12 +671,46 @@ struct WorkoutPhotoCalendarView: View {
     private func accessibilityLabel(for date: Date, sessionCount: Int, hasPhoto: Bool, isRest: Bool) -> String {
         let day = date.formatted(.dateTime.day().month(.wide))
         var parts = [day]
+        if calendar.component(.month, from: date) == 12, calendar.component(.day, from: date) == 25 {
+            parts.append("Natal")
+        }
         if isRest { parts.append("dia de descanso") }
         if sessionCount > 0 {
             parts.append("\(sessionCount) treino\(sessionCount == 1 ? "" : "s")")
             if hasPhoto { parts.append("com foto") }
         }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// Gorrinho de Papai Noel no dia 25 do calendário de constância.
+private struct CalendarSantaHatBadge: View {
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            // Corpo do gorro
+            Path { path in
+                path.move(to: CGPoint(x: 1, y: 13))
+                path.addLine(to: CGPoint(x: 15, y: 13))
+                path.addLine(to: CGPoint(x: 11, y: 2))
+                path.closeSubpath()
+            }
+            .fill(Color.red)
+            .frame(width: 16, height: 14)
+
+            // Pompon
+            Circle()
+                .fill(Color.white)
+                .frame(width: 5, height: 5)
+                .offset(x: 1, y: -1)
+
+            // Faixa branca
+            Capsule()
+                .fill(Color.white)
+                .frame(width: 15, height: 3.5)
+                .offset(y: 11)
+        }
+        .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+        .accessibilityHidden(true)
     }
 }
 

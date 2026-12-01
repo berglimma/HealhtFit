@@ -70,6 +70,12 @@ struct WorkoutOfTheDayCard: View {
                 WorkoutDetailView(sheet: sheet)
             }
         }
+        // Se o treino iniciou pelo modal, fecha o sheet para o ActiveWorkout hosted não ficar atrás.
+        .onChange(of: workoutStore.activeSession?.id) { _, newId in
+            if newId != nil, sheetToOpen != nil {
+                sheetToOpen = nil
+            }
+        }
         .confirmationDialog(
             "Escolher programa de musculação",
             isPresented: $showGenderPicker,

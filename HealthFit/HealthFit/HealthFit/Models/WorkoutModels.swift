@@ -978,11 +978,23 @@ struct WorkoutSession: Identifiable, Codable {
     /// Não usa a meta como “km percorridos” (evita card 5,00 km sem GPS).
     var displayDistanceKm: Double {
         let fromRoute = RunTrackingMath.distanceKm(from: routePoints, excludingPaused: true)
-        if let completed = completedDistanceKm, completed > 0 {
-            // Se a rota for maior (ex.: completed gravado parcial), preferir a polyline.
-            return max(completed, fromRoute)
+        let gpsKm: Double = {
+            if let completed = completedDistanceKm, completed > 0 {
+                // Se a rota for maior (ex.: completed gravado parcial), preferir a polyline.
+                return max(completed, fromRoute)
+            }
+            return fromRoute
+        }()
+        // Corrida/caminhada histórica: corrige km GPS subestimado com pedômetro (ex.: 0,12 km / 32 min).
+        guard isOutdoorGPSCardio, isRunningSession || isOutdoorWalkingSession else {
+            return gpsKm
         }
-        return fromRoute
+        return RunTrackingMath.reconciledOutdoorDistanceKm(
+            gpsKm: gpsKm,
+            stepCount: stepCount,
+            elapsedSeconds: activeDurationSeconds,
+            usesFootTracking: true
+        )
     }
 
     /// Velocidade média em km/h (bike / outdoor com distância).

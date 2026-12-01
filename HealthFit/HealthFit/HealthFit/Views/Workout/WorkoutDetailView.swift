@@ -256,6 +256,9 @@ struct WorkoutDetailView: View {
             athleteName: athleteName
         )
         workoutStore.resumeActiveWorkout()
+        // Fecha sheet/detalhe (ex.: card "Treino do dia") para o ActiveWorkout hosted
+        // não ficar atrás do modal — isso gerava "A tela anterior falhou" e fallback no hub.
+        dismiss()
     }
 }
 

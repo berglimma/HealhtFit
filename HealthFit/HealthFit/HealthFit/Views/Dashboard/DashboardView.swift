@@ -15,6 +15,7 @@ struct DashboardView: View {
     @EnvironmentObject var shareCardStore: WorkoutShareCardStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @ObservedObject private var appUpdateService = AppUpdateService.shared
+    @ObservedObject private var dashboardWeather = DashboardWeatherService.shared
 
     @State private var showWeeklyReport = false
     @State private var showMonthlyReport = false
@@ -51,10 +52,7 @@ struct DashboardView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    headerSection
-                    if PulseEntitlement.isPulseVisible {
-                        PulseDashboardCard()
-                    }
+                    weatherHeroSection
                     weekDayWellnessSection
                     shareCardsSection
                     metricsRow
@@ -75,6 +73,7 @@ struct DashboardView: View {
             .background(AppTheme.background)
             .navigationTitle("Dashboard")
             .task {
+                Task { await dashboardWeather.refreshIfNeeded() }
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 showHealthCharts = true
                 // Let charts mount before HealthKit batch updates @Published metrics.
@@ -116,6 +115,7 @@ struct DashboardView: View {
                 _ = await wellnessService.syncSleepFromAppleHealth()
                 await wellnessService.ensureCurrentWeekLoaded()
                 refreshWeekFromDeviceCalendar()
+                await dashboardWeather.refreshIfNeeded(force: true)
             }
             .sheet(isPresented: $showWeeklyReport) {
                 WeeklyReportView()
@@ -146,6 +146,29 @@ struct DashboardView: View {
                     }
             }
         }
+    }
+
+    /// Header + Pulse sobre o clima local (chuva / nuvens / temperatura).
+    private var weatherHeroSection: some View {
+        VStack(spacing: 20) {
+            headerSection
+            if PulseEntitlement.isPulseVisible {
+                PulseDashboardCard()
+            }
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .background {
+            DashboardWeatherAtmosphereView(
+                condition: dashboardWeather.condition,
+                dayPeriod: dashboardWeather.dayPeriod,
+                temperatureCelsius: dashboardWeather.temperatureCelsius,
+                cityName: dashboardWeather.cityName
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     /// Ouvintes do calendário do iPhone, fora do `body` principal (evita type-check lento).
@@ -1149,7 +1172,7 @@ struct DashboardView: View {
     }
 
     private var headerSection: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 10) {
             DuoMemberAvatarView(
                 name: authService.currentUser?.greetingName ?? "Atleta",
                 photoURL: nil,
@@ -1167,9 +1190,18 @@ struct DashboardView: View {
                     .font(.subheadline)
                     .foregroundStyle(AppTheme.textSecondary)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
+
+            // Temperatura na mesma linha do header — sem sobrepor o coração.
+            DashboardWeatherTempChip(
+                temperatureCelsius: dashboardWeather.temperatureCelsius,
+                cityName: dashboardWeather.cityName,
+                condition: dashboardWeather.condition,
+                dayPeriod: dashboardWeather.dayPeriod
+            )
+
             PulsingHeartIconView(
-                size: DeviceLayout.isPad ? 52 : 44,
+                size: DeviceLayout.isPad ? 48 : 40,
                 glowColor: healthStatus.glowColor
             )
             .accessibilityLabel(healthStatus.title)

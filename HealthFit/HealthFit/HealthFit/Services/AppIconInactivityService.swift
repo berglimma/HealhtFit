@@ -300,14 +300,16 @@ final class AppIconInactivityService {
         }
     }
 
-    /// Garante o ícone padrão (primário) na tela inicial.
+    /// Ícone da home: na temporada natalina usa AppIconChristmas (gorro); fora, o primário.
     private func restoreDefaultAppIcon() {
         guard UIApplication.shared.supportsAlternateIcons else { return }
-        guard UIApplication.shared.alternateIconName != nil else { return }
+        let desiredName: String? = HolidayTheme.isActive ? HolidayTheme.christmasAlternateIconName : nil
+        guard UIApplication.shared.alternateIconName != desiredName else { return }
         // API pública — sem `_setAlternateIconName` (Guideline 2.5.1).
-        UIApplication.shared.setAlternateIconName(nil) { error in
+        // Pode mostrar o alerta do sistema na 1ª troca de ícone.
+        UIApplication.shared.setAlternateIconName(desiredName) { error in
             if let error {
-                print("AppIconInactivityService: failed to restore primary icon - \(error.localizedDescription)")
+                print("AppIconInactivityService: failed to apply seasonal icon - \(error.localizedDescription)")
             }
         }
     }

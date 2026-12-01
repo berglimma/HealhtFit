@@ -2431,8 +2431,12 @@ struct CardioSetupView: View {
         )
         // Overlay do cronômetro sobe primeiro; só depois fecha o setup (sem flash dos cards).
         workoutStore.resumeActiveWorkout()
+        // Outdoor GPS: dá tempo do MainTab montar o host antes de fechar o setup
+        // (dismiss cedo demais = sessão viva sem UI → tela preta).
+        // Outdoor: espera o MainTab montar ActiveCardio (sync + 1º paint) antes do dismiss.
+        let dismissDelay: UInt64 = sessionConfig.isOutdoorGPSCardio ? 350_000_000 : 50_000_000
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            try? await Task.sleep(nanoseconds: dismissDelay)
             dismiss()
         }
     }

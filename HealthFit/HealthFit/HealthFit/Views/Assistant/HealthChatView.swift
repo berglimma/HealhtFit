@@ -213,8 +213,9 @@ struct HealthChatView: View {
                 assistant.checkRoutineInsightsIfNeeded(context: context)
                 assistant.deliverPendingSupplementAcknowledgmentIfNeeded()
                 assistant.deliverPendingRestDayMessageIfNeeded()
-                // Aniversário: após o bootstrap (e com leve atraso se houver check-in/digitação).
+                // Aniversário / Natal / Ano Novo: após o bootstrap.
                 deliverBirthdayCongratsSoon()
+                deliverHolidayGreetingSoon()
             }
             .task(id: "climbing-hrv") {
                 latestHRVMs = await HealthKitManager.shared.fetchLatestHRV()
@@ -271,6 +272,7 @@ struct HealthChatView: View {
                         sessions: workoutStore.sessionHistory
                     )
                     assistant.checkBirthdayCongratsIfNeeded(context: context)
+                    assistant.checkHolidayGreetingIfNeeded(context: context)
                     assistant.checkRoutineInsightsIfNeeded(context: context)
                 } else if phase == .background || phase == .inactive {
                     dismissChatKeyboard()
@@ -321,6 +323,7 @@ struct HealthChatView: View {
                         sessions: workoutStore.sessionHistory
                     )
                     assistant.checkBirthdayCongratsIfNeeded(context: context)
+                    assistant.checkHolidayGreetingIfNeeded(context: context)
                     assistant.checkRoutineInsightsIfNeeded(context: context)
                 }
             }
@@ -378,6 +381,7 @@ struct HealthChatView: View {
             assistant.deliverPendingSupplementAcknowledgmentIfNeeded()
             assistant.deliverPendingExternalWorkoutAnnouncementIfNeeded()
             assistant.checkBirthdayCongratsIfNeeded(context: context)
+            assistant.checkHolidayGreetingIfNeeded(context: context)
         }
     }
 
@@ -390,6 +394,17 @@ struct HealthChatView: View {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             assistant.checkBirthdayCongratsIfNeeded(context: context)
+        }
+    }
+
+    private func deliverHolidayGreetingSoon() {
+        AssistantHolidayGreetingEngine.queueIfNeeded(
+            athleteName: authService.currentUser?.greetingName ?? "Atleta"
+        )
+        assistant.checkHolidayGreetingIfNeeded(context: context)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            assistant.checkHolidayGreetingIfNeeded(context: context)
         }
     }
 

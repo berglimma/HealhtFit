@@ -169,7 +169,10 @@ final class MealPhotoAnalysisEngineTests: XCTestCase {
             carbsGrams: 30,
             fatGrams: 10,
             calories: 290,
-            confidence: 0.5
+            confidence: 0.5,
+            items: [],
+            fromNutritionLabel: false,
+            scanMode: .plate
         )
         XCTAssertFalse(draft.isValid)
 

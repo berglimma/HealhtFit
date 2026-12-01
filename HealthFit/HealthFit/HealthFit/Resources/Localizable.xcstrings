@@ -888,7 +888,7 @@
     "A senha deve conter:" : {
 
     },
-    "A tela anterior falhou. Encerre para voltar ao app ou continue se o treino reabrir." : {
+    "A tela do treino não reabriu. Toque em Continuar para tentar de novo, ou encerre." : {
 
     },
     "Abre a lista para marcar ou desmarcar" : {
@@ -2451,6 +2451,9 @@
     "Bluetooth" : {
 
     },
+    "Boas Festas" : {
+
+    },
     "BPM ao vivo" : {
 
     },
@@ -3220,6 +3223,9 @@
     "Continuar mesmo assim" : {
 
     },
+    "Continuar treino" : {
+
+    },
     "Converse só com quem te segue (pedido aprovado)." : {
 
     },
@@ -3720,6 +3726,9 @@
 
     },
     "É preciso ter rota GPS (2+ pontos) para postar ou salvar o mapa." : {
+
+    },
+    "e Próspero Ano Novo" : {
 
     },
     "E-mail" : {
@@ -4241,6 +4250,12 @@
 
     },
     "Feedback enviado" : {
+
+    },
+    "Feliz Natal" : {
+
+    },
+    "Feliz Natal e Próspero Ano Novo. Boas Festas." : {
 
     },
     "Feminino" : {
@@ -6273,6 +6288,9 @@
     "Preparando card..." : {
 
     },
+    "Preparando GPS…" : {
+
+    },
     "Preparando mapa..." : {
 
     },
@@ -6901,6 +6919,9 @@
 
     },
     "Publique algo esta semana para aparecer aqui." : {
+
+    },
+    "Pular" : {
 
     },
     "Pular Descanso" : {

@@ -1,18 +1,19 @@
-HealthFit 1.0.30 (52)
+HealthFit 1.0.32 (54)
 
 What's new in this binary:
-- CrossFit + Hyrox Method hub under Workouts (Musculação / strength list)
-- WOD timer (not strength sheet): 10s PREP, AMRAP rounds, EMOM cues, Hyrox station checklist
-- Apple Watch: CrossFit start on watch mirrors to iPhone; phone start mirrors to watch
-- Cardio session detection includes CrossFit/Hyrox titles so the live timer opens correctly
-- Workout of the day still prioritizes personal trainer routine and rest-day suggestions
+- Critical fix: outdoor run/walk no longer crashes (infinite recursion in live distance/steps → black screen / SIGSEGV)
+- Active cardio host remount on resume; outdoor GPS session kept when backgrounded
+- Map deferred until after first paint; outdoor restore opens minimized (banner) to avoid cold-start Map stall
+- GPS urban accuracy + pedometer distance reconcile
+- Workout-of-the-day suggestion starts the correct workout
+- CrossFit / Hyrox WOD timer + Apple Watch sync (unchanged from prior)
 
-How to verify:
+How to verify the crash fix:
 1. Sign in with the demo account
-2. Enable CrossFit in Profile → Modalidades (TREINO) if the card is hidden
-3. Workouts → Musculação → CrossFit → Treino Crossfit or Método Hyrox → pick a format → Start
-4. Confirm PREP 10s, then the large timer (no “montar o exercício” error)
-5. Optional: start CrossFit from Apple Watch → confirm the iPhone opens the same WOD session
+2. Workouts → Cardio → Caminhada or Corrida → Start
+3. Confirm the live timer/map opens (no black screen)
+4. Leave the app (home) and return — session should reopen or show the minimized banner; tap Continuar if minimized
+5. End the session normally
 
 Demo login: healthfit.appreview@gmail.com
 Password: HealthFitReview2026!

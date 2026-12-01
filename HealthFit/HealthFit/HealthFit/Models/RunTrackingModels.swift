@@ -255,17 +255,53 @@ enum RunTrackingMath {
     }
 
     /// Soma das distâncias entre pontos consecutivos da rota (km).
-    /// - Parameter excludingPaused: quando `true`, ignora trechos gravados em pausa (alinha ao odômetro).
+    /// - Parameter excludingPaused: quando `true`, ignora trechos que **começam** em pausa
+    ///   (movimento durante pausa). Segmentos active→pause ainda entram no odômetro.
     static func distanceKm(from routePoints: [RouteCoordinate], excludingPaused: Bool = false) -> Double {
         guard routePoints.count >= 2 else { return 0 }
         var meters = 0.0
         for index in 1..<routePoints.count {
             let a = routePoints[index - 1]
             let b = routePoints[index]
-            if excludingPaused, a.isPaused || b.isPaused { continue }
+            if excludingPaused, a.isPaused { continue }
             meters += a.clLocation.distance(from: b.clLocation)
         }
         return meters / 1_000.0
+    }
+
+    /// Distância a partir de passos (passada média ~0,76 m).
+    static func distanceKm(fromSteps steps: Int) -> Double {
+        guard steps > 0 else { return 0 }
+        return Double(steps) / estimatedStepsPerKm
+    }
+
+    /// Combina GPS com pedômetro quando o odômetro GPS ficou absurdamente baixo
+    /// (tela bloqueada / precisão urbana rejeitando fixes) mas os passos avançaram.
+    static func reconciledOutdoorDistanceKm(
+        gpsKm: Double,
+        stepCount: Int?,
+        elapsedSeconds: Int,
+        usesFootTracking: Bool
+    ) -> Double {
+        let gps = max(0, gpsKm)
+        guard usesFootTracking else { return gps }
+
+        let steps = max(0, stepCount ?? 0)
+        let stepsKm = distanceKm(fromSteps: steps)
+
+        // GPS crédulo: usa o maior entre odômetro e polyline já resolvido pelo caller.
+        if stepsKm <= 0.05 { return gps }
+
+        // Se o GPS acompanhou os passos (±40%), mantém GPS.
+        if gps >= stepsKm * 0.6 { return max(gps, stepsKm * 0.85) }
+
+        // GPS muito baixo vs passos (ex.: 0,12 km em 32 min com milhares de passos).
+        let longEnough = elapsedSeconds >= 8 * 60
+        let gpsImplausiblyLow = gps < 0.25 && stepsKm >= 0.4
+        if longEnough, gpsImplausiblyLow || (gps > 0 && stepsKm >= gps * 2.5) {
+            return max(gps, stepsKm)
+        }
+        return max(gps, stepsKm * 0.5)
     }
 }
 

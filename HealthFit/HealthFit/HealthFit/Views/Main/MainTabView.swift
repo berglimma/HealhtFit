@@ -36,6 +36,8 @@ struct MainTabView: View {
     @State private var openEarlyEndTick = 0
     /// Bumped to finish the hosted cardio session (summary + share card).
     @State private var requestCardioFinishTick = 0
+    /// Só true depois que remount falhou de verdade — evita flash preto no start da corrida.
+    @State private var isStuckWithoutHost = false
 
     private let homeTabTag = 0
     private let assistantTabTag = 3
@@ -64,9 +66,10 @@ struct MainTabView: View {
         workoutStore.activeSession != nil
     }
 
-    /// Sessão viva sem overlay (ficha de catálogo / tela preta) — mostra Encerrar na hora.
+    /// Sessão viva sem overlay — só após remount falhar (não no race do start).
     private var showsStuckWorkoutRecovery: Bool {
-        workoutStore.activeSession != nil
+        isStuckWithoutHost
+            && workoutStore.activeSession != nil
             && !workoutStore.isActiveWorkoutMinimized
             && hostedActiveSheet == nil
             && hostedCardioConfig == nil
@@ -121,7 +124,8 @@ struct MainTabView: View {
                 syncActiveWorkoutHosting()
             }
             .onChange(of: watchConnectivity.watchForcedSessionCloseTick) { _, _ in
-                clearHostedWorkoutOverlays()
+                // Não derruba o host aqui — ActiveCardio/ActiveWorkout precisam
+                // rodar finishCardio/finish. Limpar cedo = tela preta até o fallback do Watch.
             }
             .onChange(of: authService.currentUser?.id) { _, _ in
                 profileReminder.evaluate(for: authService.currentUser)
@@ -412,6 +416,9 @@ struct MainTabView: View {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(700))
             presentProfilePromptIfNeeded()
+            // Remonta overlay se a sessão ficou viva sem UI — NÃO encerra sozinho
+            // (corrida/caminhada: forceEnd no resume = tela preta que “fecha” o treino).
+            await remountStuckWorkoutHostIfNeeded()
         }
     }
 
@@ -426,6 +433,9 @@ struct MainTabView: View {
             ClimbingGearService.shared.notifyInspectionIfNeeded()
             // Remonta UI do treino se a sessão ainda existe (overlays foram liberados no background).
             syncActiveWorkoutHosting()
+            Task { @MainActor in
+                await remountStuckWorkoutHostIfNeeded()
+            }
         }
     }
 
@@ -438,8 +448,13 @@ struct MainTabView: View {
     /// (isso deixava só o fundo escuro sem tab bar até o próximo paint).
     private func reclaimMemoryUnderPressure(reason: MemoryReclaimReason) {
         // Overlay full-screen invisível (opacity 0) ainda segura Map/SwiftUI pesado.
+        // Outdoor GPS (corrida/caminhada/bike): NÃO derruba o host — o @StateObject
+        // RunTrackingService vive na view; limpar zera km e deixa sessão órfã.
         if workoutStore.isActiveWorkoutMinimized {
-            clearHostedWorkoutOverlays()
+            let keepOutdoorGPS = workoutStore.resolvedActiveCardioConfig()?.isOutdoorGPSCardio == true
+            if !keepOutdoorGPS {
+                clearHostedWorkoutOverlays()
+            }
         }
 
         if reason == .warning {
@@ -537,9 +552,31 @@ struct MainTabView: View {
     private func resumeMinimizedWorkout() {
         workoutStore.resumeActiveWorkout()
         syncActiveWorkoutHosting()
-        if hostedActiveSheet == nil && hostedCardioConfig == nil && hostedMeditationConfig == nil {
-            // Continuar sem UI = usuário preso na tela preta. Encerrar na hora.
-            forceEndStuckWorkout()
+        Task { @MainActor in
+            await remountStuckWorkoutHostIfNeeded()
+        }
+    }
+
+    /// Tenta remountar o host ativo. Só mostra recovery; nunca encerra sozinho.
+    @MainActor
+    private func remountStuckWorkoutHostIfNeeded() async {
+        guard workoutStore.activeSession != nil else {
+            isStuckWithoutHost = false
+            return
+        }
+        for attempt in 0..<5 {
+            syncActiveWorkoutHosting()
+            if hostedActiveSheet != nil || hostedCardioConfig != nil || hostedMeditationConfig != nil {
+                isStuckWithoutHost = false
+                return
+            }
+            if attempt < 4 {
+                try? await Task.sleep(for: .milliseconds(250 * (attempt + 1)))
+            }
+        }
+        // Ainda sem host após ~3s — recovery manual (não forceEnd).
+        if !workoutStore.isActiveWorkoutMinimized {
+            isStuckWithoutHost = true
         }
     }
 
@@ -576,6 +613,7 @@ struct MainTabView: View {
         guard workoutStore.activeSession != nil else {
             // Session cleared after finish: keep hosting until the active view closes
             // itself (summary → onHostClose). Do not tear down here.
+            isStuckWithoutHost = false
             return
         }
 
@@ -586,6 +624,7 @@ struct MainTabView: View {
             if hostedCardioConfig != config {
                 hostedCardioConfig = config
             }
+            isStuckWithoutHost = false
             return
         }
 
@@ -595,6 +634,7 @@ struct MainTabView: View {
             if hostedActiveSheet != sheet {
                 hostedActiveSheet = sheet
             }
+            isStuckWithoutHost = false
             return
         }
 
@@ -606,6 +646,7 @@ struct MainTabView: View {
             if hostedMeditationConfig != meditation {
                 hostedMeditationConfig = meditation
             }
+            isStuckWithoutHost = false
         }
     }
 
@@ -621,16 +662,20 @@ struct MainTabView: View {
                     Text(workoutStore.activeSession?.workoutTitle ?? "Treino")
                         .font(.headline)
                         .foregroundStyle(AppTheme.textSecondary)
-                    Text("A tela anterior falhou. Encerre para voltar ao app ou continue se o treino reabrir.")
+                    Text("A tela do treino não reabriu. Toque em Continuar para tentar de novo, ou encerre.")
                         .font(.subheadline)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(AppTheme.textSecondary)
                         .padding(.horizontal, 24)
-                    Button("Encerrar treino") {
-                        forceEndStuckWorkout()
+                    Button("Continuar treino") {
+                        resumeMinimizedWorkout()
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     .padding(.horizontal, 24)
+                    Button("Encerrar treino") {
+                        forceEndStuckWorkout()
+                    }
+                    .foregroundStyle(.red)
                     Button("Minimizar") {
                         workoutStore.minimizeActiveWorkout()
                     }
@@ -644,13 +689,17 @@ struct MainTabView: View {
 
 // MARK: - Hosted workout chrome
 
-/// Shared opacity / hit-testing for strength, cardio and meditation overlays.
+/// Keeps the active-workout view mounted while minimized without covering the tab UI.
+/// Evita `frame(0)` — zera o layout do Map/GPS e, ao restaurar, fica tela preta.
+/// Estaciona fora da tela + opacity; o tracker (@StateObject) permanece vivo.
 private struct HostedActiveWorkoutChrome: ViewModifier {
     let isMinimized: Bool
 
     func body(content: Content) -> some View {
         content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .opacity(isMinimized ? 0 : 1)
+            .offset(x: isMinimized ? 4000 : 0)
             .allowsHitTesting(!isMinimized)
             .accessibilityHidden(isMinimized)
             .zIndex(isMinimized ? 0 : 3)

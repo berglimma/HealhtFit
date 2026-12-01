@@ -1909,8 +1909,13 @@ final class WorkoutStore: ObservableObject {
         } else {
             currentExerciseIndex = min(max(0, restoredIndex), maxIndex)
         }
-        // Sempre reabre o treino ao relançar o app (fechou sem querer).
-        isActiveWorkoutMinimized = false
+        // Outdoor GPS: volta minimizado (banner). Reabrir Map/CL em full-screen no cold
+        // start travava o app (tela preta → usuário força fechar).
+        if activeCardioConfig?.isOutdoorGPSCardio == true {
+            isActiveWorkoutMinimized = true
+        } else {
+            isActiveWorkoutMinimized = false
+        }
         isExerciseTimerPaused = UserDefaults.standard.bool(forKey: activePausedKey)
         if isExerciseTimerPaused {
             exerciseLastProgressAt = nil

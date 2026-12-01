@@ -58,6 +58,10 @@ struct RootView: View {
 
     @State private var showWelcomeMotivation = false
     @State private var welcomeContext: WelcomeMotivationContext?
+    /// Vídeo de Boas Festas após o welcome (temporada natalina).
+    @State private var showChristmasGreeting = false
+    /// Só true no cold start / login — nunca ao voltar do segundo plano.
+    @State private var shouldPlayChristmasAfterWelcome = false
     /// Evita flash do painel: só libera o MainTab depois que a transição for concluída (ou dispensada).
     @State private var didCompleteWelcomeForSession = false
     /// Só roda o pipeline pesado após `.background` real (evita lentidão no iPad/Stage Manager em `.inactive`→`.active`).
@@ -92,7 +96,7 @@ struct RootView: View {
             // Overlay no ZStack — `fullScreenCover` no iPad fica preto após background/Stage Manager.
             if showWelcomeMotivation, let context = welcomeContext {
                 WelcomeMotivationView(context: context) {
-                    dismissWelcomeOverlay()
+                    finishWelcomeFlow()
                 }
                 .zIndex(20)
             }
@@ -100,42 +104,59 @@ struct RootView: View {
     }
 
     var body: some View {
-        Group {
-            // MainTab antes de isRestoringSession quando o welcome já liberou.
-            // Blip Firebase nil→user é absorvido no AuthService (debounce) — isAuthenticated
-            // permanece true e a UI não cai no loading preto.
-            if shouldShowMainTab, authService.isAuthenticated {
-                mainTabRoot
-            } else if authService.isRestoringSession {
-                loadingScreen(message: "Carregando...")
-                    .task {
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
-                        guard authService.isRestoringSession else { return }
-                        // AuthService também zera; aqui cobrimos remounts.
-                        if authService.isAuthenticated {
-                            completeWelcomeAndShowMainTab()
+        ZStack {
+            Group {
+                // MainTab antes de isRestoringSession quando o welcome já liberou.
+                // Blip Firebase nil→user é absorvido no AuthService (debounce) — isAuthenticated
+                // permanece true e a UI não cai no loading preto.
+                if shouldShowMainTab, authService.isAuthenticated {
+                    mainTabRoot
+                } else if authService.isRestoringSession {
+                    loadingScreen(message: "Carregando...")
+                        .task {
+                            try? await Task.sleep(nanoseconds: 2_000_000_000)
+                            guard authService.isRestoringSession else { return }
+                            // AuthService também zera; aqui cobrimos remounts.
+                            if authService.isAuthenticated {
+                                completeWelcomeAndShowMainTab()
+                            }
                         }
+                } else if !authService.isAuthenticated {
+                    LoginView()
+                } else if showWelcomeMotivation, let context = welcomeContext {
+                    WelcomeMotivationView(context: context) {
+                        finishWelcomeFlow()
                     }
-            } else if !authService.isAuthenticated {
-                LoginView()
-            } else if showWelcomeMotivation, let context = welcomeContext {
-                WelcomeMotivationView(context: context) {
-                    completeWelcomeAndShowMainTab()
+                } else {
+                    // Não completa o welcome cedo — o failsafe de 800ms/1.5s pulava
+                    // “Bora treinar…” e a passagem dos ícones.
+                    loadingScreen(message: "Carregando...")
+                        .onAppear {
+                            presentWelcome(preserveMainTab: false)
+                            scheduleWelcomeFailsafe(delayNanoseconds: 8_000_000_000)
+                        }
                 }
-            } else {
-                loadingScreen(message: "Carregando...")
-                    .onAppear {
-                        presentWelcome(preserveMainTab: false)
-                        scheduleWelcomeFailsafe(delayNanoseconds: 800_000_000)
+            }
+
+            if showChristmasGreeting {
+                ChristmasGreetingVideoView {
+                    // Suave só na saída → dashboard (entrada do vídeo é instantânea).
+                    withAnimation(.easeInOut(duration: 0.85)) {
+                        showChristmasGreeting = false
                     }
-                    .task(id: authService.currentUser?.id) {
-                        try? await Task.sleep(nanoseconds: 1_500_000_000)
-                        guard authService.isAuthenticated, !shouldShowMainTab else { return }
-                        completeWelcomeAndShowMainTab()
-                    }
+                }
+                .zIndex(100)
+                .transition(
+                    .asymmetric(
+                        insertion: .identity,
+                        removal: .opacity
+                    )
+                )
             }
         }
         .environment(\.locale, languageStore.locale)
+        // Sem animation no valor `showChristmasGreeting` na entrada — evitava fade
+        // que deixava o dashboard vazando sob o loading→vídeo.
         // No implicit .animation on auth/welcome flags — they animate layout of heavy MainTab
         // and make the first tab switch feel frozen on device.
         .onAppear {
@@ -155,6 +176,8 @@ struct RootView: View {
             didCompleteWelcomeForSession = false
             showWelcomeMotivation = false
             welcomeContext = nil
+            showChristmasGreeting = false
+            shouldPlayChristmasAfterWelcome = false
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -164,19 +187,21 @@ struct RootView: View {
                 if authService.isAuthenticated {
                     // iPad remount: @State zera, mas o processo ainda está vivo — restaura o MainTab.
                     restoreMainTabIfWelcomeAlreadyCompleted()
-                    // Failsafe: loading verde OU overlay 24h preso após resume.
-                    if !shouldShowMainTab {
-                        scheduleWelcomeFailsafe(delayNanoseconds: 1_200_000_000)
+                    let returningFromBackground = didEnterBackground || WelcomeSessionGate.didEnterBackground
+                    if returningFromBackground {
+                        // Volta do 2º plano: limpa loading/Natal antes de limpar as flags.
+                        prepareWelcomeIfAuthenticated(trigger: .returnFromBackground)
+                    } else if !shouldShowMainTab {
+                        // Cold start: failsafe sem cortar “Bora treinar…” (~5s).
+                        scheduleWelcomeFailsafe(delayNanoseconds: 8_000_000_000)
                     } else if showWelcomeMotivation {
                         scheduleStuckWelcomeOverlayDismiss(delayNanoseconds: 7_000_000_000)
                     }
-                    let returningFromBackground = didEnterBackground || WelcomeSessionGate.didEnterBackground
                     didEnterBackground = false
                     WelcomeSessionGate.didEnterBackground = false
                     if returningFromBackground {
                         // Só após background real: catch-up + pipeline (evita lag no Control Center / Stage Manager).
                         runLightweightForegroundCatchUp()
-                        prepareWelcomeIfAuthenticated(trigger: .returnFromBackground)
                         scheduleForegroundRefreshPipeline()
                     } else if workoutStore.activeSession != nil || timerService.isRunning {
                         // Multitarefa breve: só relógio, sem JSON/cloud/HealthKit.
@@ -285,7 +310,8 @@ struct RootView: View {
             await MainActor.run {
                 guard authService.isAuthenticated else { return }
                 guard showWelcomeMotivation else { return }
-                dismissWelcomeOverlay()
+                // Fecha o welcome e segue o mesmo fluxo do carregamento (vídeo de Natal).
+                finishWelcomeFlow()
             }
         }
     }
@@ -303,14 +329,35 @@ struct RootView: View {
 
     @ViewBuilder
     private func loadingScreen(message: String?) -> some View {
+        let statusGlow = wellnessService.healthIconStatus().glowColor
         ZStack {
             AppTheme.background.ignoresSafeArea()
-            if let message {
-                ProgressView(message)
-                    .tint(AppTheme.accent)
-            } else {
+            RadialGradient(
+                colors: [statusGlow.opacity(0.2), AppTheme.background],
+                center: .center,
+                startRadius: 20,
+                endRadius: 320
+            )
+            .ignoresSafeArea()
+            VStack(spacing: 14) {
                 ProgressView()
-                    .tint(AppTheme.accent)
+                    .controlSize(.large)
+                    .tint(statusGlow)
+                Text(message ?? "Carregando...")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.textPrimary)
+            }
+            .padding(24)
+        }
+        // Failsafe: só se o welcome não abriu (não corta “Bora treinar…”).
+        .task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !shouldShowMainTab else { return }
+            guard !showWelcomeMotivation else { return }
+            if authService.isAuthenticated {
+                finishWelcomeFlow()
+            } else if authService.isRestoringSession {
+                authService.isRestoringSession = false
             }
         }
     }
@@ -324,6 +371,7 @@ struct RootView: View {
                 athleteName: user.greetingName,
                 dateOfBirth: user.dateOfBirth
             )
+            AssistantHolidayGreetingEngine.queueIfNeeded(athleteName: user.greetingName)
         }
         _ = workoutStore.autoEndStaleActiveSessionIfNeeded(
             athleteName: authService.currentUser?.greetingName ?? "Atleta"
@@ -443,6 +491,7 @@ struct RootView: View {
                 athleteName: user.greetingName,
                 dateOfBirth: user.dateOfBirth
             )
+            AssistantHolidayGreetingEngine.queueIfNeeded(athleteName: user.greetingName)
         }
         // Ícone: barato, mas depois do 1º frame.
         Task { @MainActor in
@@ -565,29 +614,51 @@ struct RootView: View {
         case .login:
             WelcomeSessionGate.didCompleteWelcomeThisLaunch = false
             didCompleteWelcomeForSession = false
+            shouldPlayChristmasAfterWelcome = true
+            // Carrega sono/água local antes do glow verde/amarelo/vermelho.
+            wellnessService.configure(for: authService.currentUser)
             presentWelcome(preserveMainTab: false)
         case .coldStart:
             // Remount do RootView no iPad NÃO deve reiniciar o welcome.
             if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
                 didCompleteWelcomeForSession = true
                 showWelcomeMotivation = false
+                shouldPlayChristmasAfterWelcome = false
                 return
             }
             didCompleteWelcomeForSession = false
+            shouldPlayChristmasAfterWelcome = true
+            wellnessService.configure(for: authService.currentUser)
             presentWelcome(preserveMainTab: false)
         case .returnFromBackground:
-            if let hours = AppIconInactivityService.shared.hoursSinceLastSessionEnd(), hours >= 24 {
-                // Mantém MainTab montado; só mostra overlay.
-                presentWelcome(preserveMainTab: true)
-                scheduleStuckWelcomeOverlayDismiss()
+            // App já estava aberto em segundo plano: sem loading e sem vídeo de Natal.
+            shouldPlayChristmasAfterWelcome = false
+            showWelcomeMotivation = false
+            welcomeContext = nil
+            showChristmasGreeting = false
+            if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
+                didCompleteWelcomeForSession = true
             }
         }
     }
 
     private func completeWelcomeAndShowMainTab() {
+        finishWelcomeFlow()
+    }
+
+    /// Fecha “Bora treinar…” / loading e, na temporada, abre o vídeo de Boas Festas
+    /// (só no fluxo de abertura / login — nunca ao voltar do background).
+    private func finishWelcomeFlow() {
         WelcomeSessionGate.didCompleteWelcomeThisLaunch = true
         WelcomeSessionGate.rememberAuthenticatedUser(authService.currentUser?.id)
         WelcomeSessionGate.lastAuthInterruptAt = nil
+        let playChristmas = shouldPlayChristmasAfterWelcome
+            && HolidayTheme.shouldPresentGreetingVideo()
+        shouldPlayChristmasAfterWelcome = false
+        // Vídeo primeiro (opaco, sem fade-in) — depois libera o MainTab por baixo.
+        if playChristmas {
+            showChristmasGreeting = true
+        }
         showWelcomeMotivation = false
         welcomeContext = nil
         didCompleteWelcomeForSession = true
@@ -601,47 +672,31 @@ struct RootView: View {
             return
         }
 
-        // Relatório/contexto — não bloqueia o handler de scenePhase.
-        Task { @MainActor in
-            await Task.yield()
-            guard !showWelcomeMotivation else { return }
-            // Se o failsafe / remount já liberou o MainTab, não força welcome de novo.
-            if preserveMainTab == false, WelcomeSessionGate.didCompleteWelcomeThisLaunch {
-                didCompleteWelcomeForSession = true
-                return
-            }
+        let user = authService.currentUser
+        let hoursSinceLastWorkout = workoutStore.lastCompletedWorkoutAt.map {
+            Date().timeIntervalSince($0) / 3600
+        }
 
-            let user = authService.currentUser
-            let hoursSinceLastWorkout = workoutStore.lastCompletedWorkoutAt.map {
-                Date().timeIntervalSince($0) / 3600
-            }
-
-            // Garante status sono/água atualizado antes do glow do carregamento.
-            wellnessService.refreshHealthIconNotifications()
-
-            // Yield antes do relatório — não empilhar com o pipeline pesado de resume.
-            await Task.yield()
-            guard !showWelcomeMotivation else { return }
-            if preserveMainTab == false, WelcomeSessionGate.didCompleteWelcomeThisLaunch {
-                didCompleteWelcomeForSession = true
-                return
-            }
-
-            welcomeContext = WelcomeMotivationEngine.makeContext(
-                athleteName: user?.greetingName ?? "Atleta",
-                hoursSinceLastOpen: AppIconInactivityService.shared.hoursSinceLastSessionEnd(),
-                hoursSinceLastWorkout: hoursSinceLastWorkout,
-                weeklyWorkoutCount: recentWeeklyWorkoutCount(),
-                healthIconStatus: wellnessService.healthIconStatus()
-            )
-            showWelcomeMotivation = true
-            if preserveMainTab {
-                scheduleStuckWelcomeOverlayDismiss()
-            }
-            // Nunca zera o MainTab se o gate já liberou (remount / failsafe).
-            if !preserveMainTab, !WelcomeSessionGate.didCompleteWelcomeThisLaunch {
-                didCompleteWelcomeForSession = false
-            }
+        // Síncrono — failsafes antigos (0,8s/1,5s) completavam antes do Task async
+        // e a tela “Bora treinar…” com slides nunca aparecia.
+        // Carrega sono/água de hoje do cache local antes do glow verde/amarelo/vermelho.
+        wellnessService.configure(for: user)
+        wellnessService.refreshHealthIconNotifications()
+        welcomeContext = WelcomeMotivationEngine.makeContext(
+            athleteName: user?.greetingName ?? "Atleta",
+            hoursSinceLastOpen: AppIconInactivityService.shared.hoursSinceLastSessionEnd(),
+            hoursSinceLastWorkout: hoursSinceLastWorkout,
+            weeklyWorkoutCount: recentWeeklyWorkoutCount(),
+            healthIconStatus: wellnessService.healthIconStatus()
+        )
+        showWelcomeMotivation = true
+        if preserveMainTab {
+            // Overlay sobre MainTab não é cold start — sem Natal.
+            shouldPlayChristmasAfterWelcome = false
+            scheduleStuckWelcomeOverlayDismiss()
+        }
+        if !preserveMainTab, !WelcomeSessionGate.didCompleteWelcomeThisLaunch {
+            didCompleteWelcomeForSession = false
         }
     }
 

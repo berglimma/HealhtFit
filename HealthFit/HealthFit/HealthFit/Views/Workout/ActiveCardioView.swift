@@ -76,6 +76,8 @@ struct ActiveCardioView: View {
     @State private var crossFitRounds = 0
     @State private var crossFitCheckedStations: Set<String> = []
     @State private var lastCrossFitEMOMMinute = -1
+    /// MapKit no 1º frame = stall/tela preta em corrida/caminhada; libera após paint.
+    @State private var isRunMapReady = false
 
     /// Side-effects; display uses wall clock from session start minus pauses.
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -117,15 +119,32 @@ struct ActiveCardioView: View {
                 excludingPaused: true
             )
             let gpsKm = max(trackerKm, routeKm)
-            // Não limitar ao target na UI ao vivo — o anel já satura em 100%;
-            // senão ritmo/km ficam errados após passar a meta e o resumo “pula”.
-            if gpsKm > 0 {
+            // Corrida/caminhada/tênis: se o GPS ficou baixo (lock / precisão) mas o
+            // pedômetro andou, reconcilia — evita 32 min → 0,12 km com milhares de passos.
+            if trackingModality.usesFootTracking {
+                // Usar stepCount do tracker — NÃO liveSteps (ele estima a partir de
+                // completedDistanceKm → recursão infinita / SIGSEGV no start).
+                let reconciled = RunTrackingMath.reconciledOutdoorDistanceKm(
+                    gpsKm: gpsKm,
+                    stepCount: runTracker.stepCount,
+                    elapsedSeconds: elapsedSeconds,
+                    usesFootTracking: true
+                )
+                if reconciled > 0 {
+                    return reconciled
+                }
+            } else if gpsKm > 0 {
+                // Não limitar ao target na UI ao vivo — o anel já satura em 100%;
+                // senão ritmo/km ficam errados após passar a meta e o resumo “pula”.
                 return gpsKm
             }
             // Pedal: sem GPS ainda → 0 (não inventa km por intensidade).
             // Corrida/caminhada/água/remo: mantêm estimativa até o GPS firmar.
             if isOutdoorCycling {
                 return 0
+            }
+            if gpsKm > 0 {
+                return gpsKm
             }
         }
         if config.hasDistanceTarget {
@@ -485,7 +504,9 @@ struct ActiveCardioView: View {
 
     private var liveSteps: Int {
         if runTracker.stepCount > 0 { return runTracker.stepCount }
-        return RunTrackingMath.estimatedSteps(distanceKm: completedDistanceKm)
+        // Estimativa só do GPS bruto — completedDistanceKm depende de passos e
+        // não pode ser chamado daqui (stack overflow / tela preta).
+        return RunTrackingMath.estimatedSteps(distanceKm: max(0, runTracker.distanceKm))
     }
 
     var body: some View {
@@ -553,7 +574,11 @@ struct ActiveCardioView: View {
             }
         }
         if isOutdoorGPS {
-            AnyView(runMapSection)
+            if isRunMapReady {
+                AnyView(runMapSection)
+            } else {
+                AnyView(runMapPlaceholder)
+            }
             AnyView(activityStateBanner)
             AnyView(liveTimerBanner)
             if isWaterSport {
@@ -770,17 +795,23 @@ struct ActiveCardioView: View {
                 if session.routePoints.isEmpty {
                     session.routePoints = runTracker.routePoints
                 }
-                let bestKm = max(
+                if isRunningSession || isOutdoorWalking || trackingModality.usesFootTracking {
+                    session.stepCount = max(session.stepCount ?? 0, liveSteps)
+                }
+                let gpsKm = max(
                     runTracker.distanceKm,
                     RunTrackingMath.distanceKm(from: session.routePoints, excludingPaused: true)
+                )
+                let bestKm = RunTrackingMath.reconciledOutdoorDistanceKm(
+                    gpsKm: gpsKm,
+                    stepCount: session.stepCount,
+                    elapsedSeconds: max(0, Int(session.endedAt?.timeIntervalSince(session.startedAt) ?? 0)),
+                    usesFootTracking: trackingModality.usesFootTracking
                 )
                 if bestKm > 0.0005 {
                     session.completedDistanceKm = bestKm
                 } else {
                     session.completedDistanceKm = nil
-                }
-                if isRunningSession || isOutdoorWalking || trackingModality.usesFootTracking {
-                    session.stepCount = max(session.stepCount ?? 0, liveSteps)
                 }
                 if !isOutdoorCycling, bestKm > 0.05 {
                     let active = max(1, session.activeDurationSeconds)
@@ -810,15 +841,28 @@ struct ActiveCardioView: View {
         .onAppear {
             elapsedSeconds = activeElapsedSeconds()
             syncWithWatch()
-            startSessionHardwareIfVisible()
             handleExternalFinishTickIfNeeded()
             armCrossFitPrepIfNeeded()
-            // Aplica GPS do Watch que chegou enquanto a tela estava em background.
-            if isWaterSport, !watchConnectivity.lastWatchGPSBatch.isEmpty {
-                runTracker.ingestWatchGPSPoints(watchConnectivity.lastWatchGPSBatch)
-                if isKitesurf, let last = watchConnectivity.lastWatchGPSBatch.last {
-                    spotBuddy.updateLocation(last.location)
+            // Outdoor: chrome → GPS → Map (nessa ordem). Map no onAppear = tela preta.
+            if isOutdoorGPS {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(280))
+                    guard finishedSession == nil, !isFinishing else { return }
+                    startSessionHardwareIfVisible()
+                    if isWaterSport, !watchConnectivity.lastWatchGPSBatch.isEmpty {
+                        runTracker.ingestWatchGPSPoints(watchConnectivity.lastWatchGPSBatch)
+                        if isKitesurf, let last = watchConnectivity.lastWatchGPSBatch.last {
+                            spotBuddy.updateLocation(last.location)
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(220))
+                    guard finishedSession == nil, !isFinishing else { return }
+                    if !workoutStore.isActiveWorkoutMinimized {
+                        isRunMapReady = true
+                    }
                 }
+            } else {
+                startSessionHardwareIfVisible()
             }
         }
         .onChange(of: workoutStore.isActiveWorkoutMinimized) { _, minimized in
@@ -828,6 +872,13 @@ struct ActiveCardioView: View {
             if !minimized, isOutdoorGPS {
                 UIApplication.shared.isIdleTimerDisabled = !isPaused
                 runTracker.handleAppBecameActive()
+                if !isRunMapReady {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(200))
+                        guard finishedSession == nil, !isFinishing else { return }
+                        isRunMapReady = true
+                    }
+                }
             }
         }
     }
@@ -983,6 +1034,21 @@ struct ActiveCardioView: View {
         guard openFinishTick > lastHandledFinishTick, !isFinishing else { return }
         lastHandledFinishTick = openFinishTick
         finishCardio()
+    }
+
+    private var runMapPlaceholder: some View {
+        RoundedRectangle(cornerRadius: 14)
+            .fill(AppTheme.cardBackground)
+            .frame(height: isWaterSport ? 300 : 260)
+            .overlay {
+                VStack(spacing: 8) {
+                    ProgressView()
+                        .tint(AppTheme.accent)
+                    Text("Preparando GPS…")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+            }
     }
 
     private var runMapSection: some View {
@@ -3069,10 +3135,19 @@ struct ActiveCardioView: View {
 
         let routeKm = RunTrackingMath.distanceKm(from: session.routePoints, excludingPaused: true)
         let trackerKm = isOutdoorGPS ? max(0, runTracker.distanceKm) : 0
-        // Outdoor GPS: só persiste km real (rota/odômetro). Estimativa ao vivo não vira histórico.
+        // Outdoor GPS: persiste km real (rota/odômetro), com fallback de passos se o GPS falhou.
         let distanceKm: Double = {
             if isOutdoorGPS {
-                return max(routeKm, trackerKm)
+                let gpsKm = max(routeKm, trackerKm)
+                if trackingModality.usesFootTracking {
+                    return RunTrackingMath.reconciledOutdoorDistanceKm(
+                        gpsKm: gpsKm,
+                        stepCount: session.stepCount ?? liveSteps,
+                        elapsedSeconds: elapsedSeconds,
+                        usesFootTracking: true
+                    )
+                }
+                return gpsKm
             }
             return max(completedDistanceKm, routeKm)
         }()

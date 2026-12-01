@@ -240,10 +240,10 @@ final class RunTrackingTests: XCTestCase {
         )
         // 30 min: caminhada ~3 km @ 10'/km; corrida bem mais (ritmo ~6'/km).
         let walkKm = walkConfig.estimatedDistanceKm(elapsedSeconds: 30 * 60)
-        let runKm = runConfig.estimatedDistanceKm(elapsedSeconds: 30 * 60)
+        let runKm = run.estimatedDistanceKm(elapsedSeconds: 30 * 60)
         XCTAssertEqual(walkKm, 3.0, accuracy: 0.05)
         XCTAssertGreaterThan(runKm, walkKm + 1.0)
-        XCTAssertGreaterThan(walkConfig.targetDurationSeconds, runConfig.targetDurationSeconds)
+        XCTAssertGreaterThan(walkConfig.targetDurationSeconds, run.targetDurationSeconds)
     }
 
     func testBikeDisplayDistanceFallsBackToRouteWhenCompletedIsZero() {
@@ -274,8 +274,32 @@ final class RunTrackingTests: XCTestCase {
         let b = RouteCoordinate(latitude: -23.5500, longitude: -46.6400, isPaused: false)
         let all = RunTrackingMath.distanceKm(from: [a, pause, b], excludingPaused: false)
         let active = RunTrackingMath.distanceKm(from: [a, pause, b], excludingPaused: true)
+        // active→pause ainda conta; só segmentos que começam em pausa são ignorados.
         XCTAssertGreaterThan(all, active)
-        XCTAssertEqual(active, 0, accuracy: 0.001)
+        XCTAssertGreaterThan(active, 0.3)
+        XCTAssertLessThan(active, all)
+    }
+
+    func testReconciledDistanceUsesPedometerWhenGPSImplausiblyLow() {
+        // Caso real: ~32 min de corrida, GPS só 0,12 km, mas passos avançaram.
+        let stepsForThreeKm = Int(RunTrackingMath.estimatedStepsPerKm * 3.0)
+        let reconciled = RunTrackingMath.reconciledOutdoorDistanceKm(
+            gpsKm: 0.12,
+            stepCount: stepsForThreeKm,
+            elapsedSeconds: 32 * 60 + 23,
+            usesFootTracking: true
+        )
+        XCTAssertGreaterThan(reconciled, 2.5)
+        XCTAssertLessThan(reconciled, 3.5)
+
+        // Bike: não inventa km por passos.
+        let bike = RunTrackingMath.reconciledOutdoorDistanceKm(
+            gpsKm: 0.12,
+            stepCount: stepsForThreeKm,
+            elapsedSeconds: 32 * 60,
+            usesFootTracking: false
+        )
+        XCTAssertEqual(bike, 0.12, accuracy: 0.001)
     }
 
     func testRoutePerformanceColoringFasterIsGreener() {

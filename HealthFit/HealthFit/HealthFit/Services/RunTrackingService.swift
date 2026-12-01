@@ -393,38 +393,26 @@ final class RunTrackingService: NSObject, ObservableObject {
     @discardableResult
     private func ingest(_ location: CLLocation) -> Bool {
         // Filtra leituras ruins / saltos GPS.
-        // Warm-up: primeiros 90s aceitam precisão mais frouxa (GPS frio / tela bloqueada).
+        // Warm-up + precisão urbana: celular no bolso/braçadeira costuma reportar 40–80 m.
+        // Limite antigo de 45 m após 90s descartava a maior parte da corrida (ex.: 32 min → 0,12 km).
         let elapsedSinceStart = sessionStartDate.map { location.timestamp.timeIntervalSince($0) } ?? 0
-        let maxAccuracy: CLLocationAccuracy
-        if prefersWatchGPS {
-            // GPS no mar via Watch costuma ser mais ruidoso — tolerância maior.
-            maxAccuracy = lastAcceptedLocation == nil ? 150 : 85
-        } else if modality == .tennis {
-            // Quadra: GPS lateral ruidoso — aceita precisão um pouco pior para o Flyover.
-            maxAccuracy = lastAcceptedLocation == nil ? 120 : (elapsedSinceStart < 90 ? 85 : 65)
-        } else if lastAcceptedLocation == nil {
-            maxAccuracy = 120
-        } else if elapsedSinceStart < 90 {
-            maxAccuracy = 75
-        } else {
-            maxAccuracy = 45
-        }
+        let maxAccuracy = Self.maxHorizontalAccuracy(
+            modality: modality,
+            prefersWatchGPS: prefersWatchGPS,
+            hasAcceptedLocation: lastAcceptedLocation != nil,
+            elapsedSinceStart: elapsedSinceStart
+        )
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= maxAccuracy else { return false }
         if let last = lastAcceptedLocation {
             let delta = location.distance(from: last)
             let dt = location.timestamp.timeIntervalSince(last.timestamp)
             if dt <= 0 { return false }
             // Rejeita saltos absurdos (bike pode ser mais rápida que corrida).
-            // Com dt maior (wake após bloqueio), permite deslocamento proporcional.
-            let maxJumpSpeed: Double
-            switch modality {
-            case .cycling, .kitesurfing: maxJumpSpeed = 22.0
-            case .surfing, .rowing: maxJumpSpeed = 16.0
-            case .running, .walking, .tennis: maxJumpSpeed = 9.0
-            }
+            // Após lock/unlock o iOS entrega pontos esparsos — dt alto deve aceitar o deslocamento.
+            let maxJumpSpeed = Self.maxJumpSpeedMetersPerSecond(for: modality)
             let allowedGap = maxJumpSpeed * max(dt, 1)
-            if delta > allowedGap, dt < 8 { return false }
-            if delta > 250, dt < 3 { return false }
+            if delta > allowedGap, dt < 5 { return false }
+            if delta > 400, dt < 3 { return false }
             // Distância de treino só em movimento ativo (não durante pausa).
             // Aceita micro-avanços ≥ 0.5 m para percursos retos sem “só contar na volta”.
             // Tênis: laterais curtas (≥ 0.35 m) entram na cobertura / Flyover.
@@ -537,31 +525,28 @@ final class RunTrackingService: NSObject, ObservableObject {
         activity: inout RunningActivityState,
         steps: inout Int
     ) -> Bool {
-        let elapsedSinceStart = sessionStartDate.map { location.timestamp.timeIntervalSince($0) } ?? 0
-        let maxAccuracy: CLLocationAccuracy
-        if modality == .tennis {
-            maxAccuracy = lastAccepted == nil ? 120 : (elapsedSinceStart < 90 ? 85 : 65)
-        } else if lastAccepted == nil {
-            maxAccuracy = 120
-        } else if elapsedSinceStart < 90 {
-            maxAccuracy = 75
-        } else {
-            maxAccuracy = 45
+        // Surf/Kite: se o Watch está mandando GPS recente, ignora o iPhone (em terra).
+        if prefersWatchGPS,
+           let watchAt = lastWatchGPSAt,
+           Date().timeIntervalSince(watchAt) < 45 {
+            return false
         }
+        let elapsedSinceStart = sessionStartDate.map { location.timestamp.timeIntervalSince($0) } ?? 0
+        let maxAccuracy = Self.maxHorizontalAccuracy(
+            modality: modality,
+            prefersWatchGPS: prefersWatchGPS,
+            hasAcceptedLocation: lastAccepted != nil,
+            elapsedSinceStart: elapsedSinceStart
+        )
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= maxAccuracy else { return false }
         if let last = lastAccepted {
             let delta = location.distance(from: last)
             let dt = location.timestamp.timeIntervalSince(last.timestamp)
             if dt <= 0 { return false }
-            let maxJumpSpeed: Double
-            switch modality {
-            case .cycling, .kitesurfing: maxJumpSpeed = 22.0
-            case .surfing, .rowing: maxJumpSpeed = 16.0
-            case .running, .walking, .tennis: maxJumpSpeed = 9.0
-            }
+            let maxJumpSpeed = Self.maxJumpSpeedMetersPerSecond(for: modality)
             let allowedGap = maxJumpSpeed * max(dt, 1)
-            if delta > allowedGap, dt < 8 { return false }
-            if delta > 250, dt < 3 { return false }
+            if delta > allowedGap, dt < 5 { return false }
+            if delta > 400, dt < 3 { return false }
             let minDistanceDelta = modality == .tennis ? 0.35 : 0.5
             if !isPaused, delta >= minDistanceDelta {
                 distance += delta
@@ -621,6 +606,39 @@ final class RunTrackingService: NSObject, ObservableObject {
         case .lightCycling: return 3.5
         case .hardCycling: return 6.5
         case .moving: return 2.5
+        }
+    }
+
+    /// Limite de `horizontalAccuracy` por modalidade / fase da sessão.
+    private static func maxHorizontalAccuracy(
+        modality: OutdoorCardioModality,
+        prefersWatchGPS: Bool,
+        hasAcceptedLocation: Bool,
+        elapsedSinceStart: TimeInterval
+    ) -> CLLocationAccuracy {
+        if prefersWatchGPS {
+            return hasAcceptedLocation ? 85 : 150
+        }
+        if !hasAcceptedLocation {
+            return 120
+        }
+        switch modality {
+        case .tennis:
+            return elapsedSinceStart < 90 ? 85 : 70
+        case .cycling, .kitesurfing, .surfing, .rowing:
+            // Outdoor rápido: aceita precisão urbana típica o tempo todo.
+            return elapsedSinceStart < 120 ? 90 : 75
+        case .running, .walking:
+            // Antes: 45 m após 90s → celular no bolso perdia quase toda a rota.
+            return elapsedSinceStart < 120 ? 90 : 70
+        }
+    }
+
+    private static func maxJumpSpeedMetersPerSecond(for modality: OutdoorCardioModality) -> Double {
+        switch modality {
+        case .cycling, .kitesurfing: return 22.0
+        case .surfing, .rowing: return 16.0
+        case .running, .walking, .tennis: return 9.0
         }
     }
 }

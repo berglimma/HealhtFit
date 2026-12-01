@@ -1,4 +1,4 @@
-• CrossFit e Método Hyrox em Treinos, com AMRAP, EMOM, For Time e estações
-• Cronômetro de WOD com prep de 10 s e contador de rounds no AMRAP
-• Apple Watch: iniciar CrossFit no relógio com sync no iPhone (BPM e kcal)
-• Treino do dia segue a rotina do personal e sugere dias de descanso
+• Corrida e caminhada: correção de crash (tela preta) ao iniciar e ao voltar ao app
+• GPS outdoor: precisão urbana e km reconciliado com pedômetro
+• Treino do dia: iniciar pela sugestão abre o treino certo
+• CrossFit e Método Hyrox com cronômetro de WOD e sync no Apple Watch

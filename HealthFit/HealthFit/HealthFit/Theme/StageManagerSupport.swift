@@ -28,17 +28,20 @@ enum StageManagerSupport {
         }
     }
 
-    /// iPad/Stage Manager: a cena pode voltar sem janela key visível (tela só com o fundo escuro).
+    /// Cena sem janela key visível → só o fundo escuro (repro iPhone + Stage Manager no iPad).
     @MainActor
     static func repairForegroundWindow() {
         applyWindowChrome()
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
 
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let activeScenes = scenes.filter { $0.activationState == .foregroundActive }
         let targets = activeScenes.isEmpty ? scenes : activeScenes
 
         for scene in targets {
+            let hasKeyVisible = scene.windows.contains { $0.isKeyWindow && !$0.isHidden && $0.rootViewController != nil }
+            // iPhone: só intervém se realmente não houver key window (evita churn no cold start).
+            if UIDevice.current.userInterfaceIdiom != .pad, hasKeyVisible { continue }
+
             let window = scene.windows.first(where: { $0.rootViewController != nil && !$0.isHidden })
                 ?? scene.windows.first(where: \.isKeyWindow)
                 ?? scene.windows.first(where: { $0.rootViewController != nil })

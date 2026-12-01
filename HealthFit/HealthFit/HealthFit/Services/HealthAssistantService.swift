@@ -1855,6 +1855,7 @@ final class HealthAssistantService: ObservableObject {
     private var restDaySevenDayNudgeDelivered = false
     private var tideAlertDelivered = false
     private var birthdayCongratsDelivered = false
+    private var holidayGreetingDelivered = false
     private var activePostWorkoutCheckIn: PendingPostWorkoutCheckIn?
     private var isDailyMorningCheckInActive = false
     private var isDailyEveningCheckInActive = false
@@ -2113,6 +2114,7 @@ final class HealthAssistantService: ObservableObject {
         restDaySevenDayNudgeDelivered = false
         tideAlertDelivered = false
         birthdayCongratsDelivered = false
+        holidayGreetingDelivered = false
         replyTask?.cancel()
         messages.append(HealthChatMessage(text: trimmed, isUser: true))
 
@@ -3239,6 +3241,7 @@ final class HealthAssistantService: ObservableObject {
         restDaySevenDayNudgeDelivered = false
         tideAlertDelivered = false
         birthdayCongratsDelivered = false
+        holidayGreetingDelivered = false
         resetWorkoutBuilderDraft()
         resetMealPlanBuilderDraft()
 
@@ -3673,6 +3676,58 @@ final class HealthAssistantService: ObservableObject {
         deliverAssistantMessage(text)
         AssistantBirthdayCongratsEngine.markDelivered()
         birthdayCongratsDelivered = true
+        lastUserInteractionAt = Date()
+    }
+
+    /// Natal (25/12) e Ano Novo (01/01) — mensagem especial no chat do IAssistente.
+    func checkHolidayGreetingIfNeeded(context: HealthAssistantContext) {
+        guard !holidayGreetingDelivered else { return }
+
+        if isTyping {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                checkHolidayGreetingIfNeeded(context: context)
+            }
+            return
+        }
+
+        if let pending = AssistantHolidayGreetingEngine.consumePendingMessage() {
+            if let last = messages.last, !last.isUser, last.text == pending {
+                AssistantHolidayGreetingEngine.markDelivered()
+                holidayGreetingDelivered = true
+                return
+            }
+            deliverAssistantMessage(pending)
+            AssistantHolidayGreetingEngine.markDelivered()
+            holidayGreetingDelivered = true
+            lastUserInteractionAt = Date()
+            return
+        }
+
+        guard AssistantHolidayGreetingEngine.shouldDeliver() else {
+            if AssistantHolidayGreetingEngine.occasion() == nil
+                || AssistantHolidayGreetingEngine.hasDelivered() {
+                holidayGreetingDelivered = true
+            }
+            return
+        }
+
+        guard let kind = AssistantHolidayGreetingEngine.occasion() else {
+            holidayGreetingDelivered = true
+            return
+        }
+
+        let name = context.user?.greetingName ?? "Atleta"
+        let text = AssistantHolidayGreetingEngine.message(for: kind, athleteName: name)
+        if let last = messages.last, !last.isUser, last.text == text {
+            AssistantHolidayGreetingEngine.markDelivered()
+            holidayGreetingDelivered = true
+            return
+        }
+
+        deliverAssistantMessage(text)
+        AssistantHolidayGreetingEngine.markDelivered()
+        holidayGreetingDelivered = true
         lastUserInteractionAt = Date()
     }
 

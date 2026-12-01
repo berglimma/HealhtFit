@@ -15,12 +15,13 @@ struct WelcomeMotivationView: View {
     private let displayDuration: TimeInterval = 5
     private var slideInterval: TimeInterval { displayDuration / Double(max(context.slides.count, 1)) }
 
+    /// Verde / amarelo / vermelho — mesmas regras do ícone sono/água.
     private var glowColor: Color {
         switch context.glowColorName {
         case .accent: AppTheme.accent
-        case .yellow: .yellow
+        case .yellow: Color.yellow
         case .orange: AppTheme.accentSecondary
-        case .red: .red
+        case .red: Color.red
         }
     }
 
@@ -36,23 +37,23 @@ struct WelcomeMotivationView: View {
             AppTheme.background.ignoresSafeArea()
 
             RadialGradient(
-                colors: [glowColor.opacity(0.18), AppTheme.background],
+                colors: [glowColor.opacity(0.22), AppTheme.background.opacity(0.4), AppTheme.background],
                 center: .top,
-                startRadius: 20,
-                endRadius: 420
+                startRadius: 10,
+                endRadius: 480
             )
             .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                Spacer(minLength: 48)
+                Spacer(minLength: 40)
 
                 animationStage
-                    .padding(.bottom, 32)
+                    .padding(.bottom, 28)
 
                 messageSection
                     .padding(.bottom, 24)
 
-                Spacer(minLength: 24)
+                Spacer(minLength: 20)
 
                 footerSection
                     .padding(.bottom, 36)
@@ -68,22 +69,22 @@ struct WelcomeMotivationView: View {
     }
 
     private var animationStage: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 18) {
             ZStack {
                 Circle()
-                    .fill(glowColor.opacity(0.16))
-                    .frame(width: 128, height: 128)
+                    .fill(glowColor.opacity(0.14))
+                    .frame(width: 112, height: 112)
 
                 Circle()
-                    .stroke(glowColor.opacity(0.4), lineWidth: 2)
-                    .frame(width: 128, height: 128)
+                    .stroke(glowColor.opacity(0.45), lineWidth: 2)
+                    .frame(width: 112, height: 112)
 
                 Image(systemName: currentSlide.icon)
-                    .font(.system(size: 48, weight: .semibold))
+                    .font(.system(size: 42, weight: .semibold))
                     .foregroundStyle(glowColor)
                     .modifier(RepeatingBounceSymbolEffect(speed: 0.55))
             }
-            .frame(width: 128, height: 128)
+            .frame(width: 112, height: 112)
             .scaleEffect(iconScale)
             .animation(.spring(response: 0.45, dampingFraction: 0.78), value: slideIndex)
 
@@ -124,23 +125,17 @@ struct WelcomeMotivationView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(context.submessage)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(glowColor.opacity(0.95))
+                .foregroundStyle(glowColor)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var footerSection: some View {
-        VStack(spacing: 12) {
-            ProgressView(value: progress)
-                .tint(glowColor)
-                .padding(.horizontal, 12)
-
-            Text("Carregando... toque para continuar")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(AppTheme.textSecondary)
-        }
+        ProgressView(value: progress)
+            .tint(glowColor)
+            .padding(.horizontal, 12)
     }
 
     private func startAnimations() {
