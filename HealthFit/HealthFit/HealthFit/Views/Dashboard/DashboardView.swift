@@ -19,7 +19,6 @@ struct DashboardView: View {
 
     @State private var showWeeklyReport = false
     @State private var showMonthlyReport = false
-    @State private var selectedRecentSession: WorkoutSession?
     @State private var isSyncingWatch = false
     @State private var watchSyncResult: WatchSyncResult?
     @State private var showWatchSyncAlert = false
@@ -122,12 +121,6 @@ struct DashboardView: View {
             }
             .sheet(isPresented: $showMonthlyReport) {
                 MonthlyReportView()
-            }
-            .sheet(item: $selectedRecentSession) { session in
-                WorkoutSummaryView(
-                    session: workoutStore.sessionHistory.first(where: { $0.id == session.id }) ?? session,
-                    onFinish: { selectedRecentSession = nil }
-                )
             }
             .alert(
                 watchSyncResult?.title ?? "Apple Watch",
@@ -1365,7 +1358,8 @@ struct DashboardView: View {
             } else {
                 ForEach(recentCompletedSessions) { session in
                     Button {
-                        selectedRecentSession = session
+                        let live = workoutStore.sessionHistory.first(where: { $0.id == session.id }) ?? session
+                        workoutStore.presentPendingSummary(live, returnToWorkoutsOnClose: false)
                     } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {

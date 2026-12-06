@@ -15,6 +15,254 @@ enum PhotoCaptureAvailability {
     }
 }
 
+/// Câmera/PHPicker em sheet sobre overlay SwiftUI + background = tela preta.
+/// Fecha qualquer picker UIKit órfão ao voltar do 2º plano.
+enum MediaPickerPresentationCleanup {
+    @MainActor
+    static func dismissOrphanedPickers() {
+        RootMediaPickerPresenter.cancelPendingCallbacks()
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                dismissPickers(from: window.rootViewController)
+            }
+        }
+    }
+
+    /// Fecha qualquer modal apresentado no root (alert/dialog/picker residual pós-background).
+    @MainActor
+    static func dismissAllPresentedIfNeeded() {
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows where window.isKeyWindow || window.isHidden == false {
+                guard let root = window.rootViewController else { continue }
+                if root.presentedViewController != nil {
+                    root.dismiss(animated: false)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private static func dismissPickers(from root: UIViewController?) {
+        guard let root else { return }
+        // Sobe a cadeia e fecha qualquer PHPicker/UIImagePicker (pode estar empilhado
+        // sob alert/sheet SwiftUI). dismiss(animated:false) no topo se for picker.
+        var stack: [UIViewController] = [root]
+        var cursor: UIViewController = root
+        while let presented = cursor.presentedViewController {
+            stack.append(presented)
+            cursor = presented
+        }
+        for vc in stack.reversed() {
+            if vc is UIImagePickerController || vc is PHPickerViewController {
+                vc.dismiss(animated: false)
+                return
+            }
+            let hostsPicker = vc.children.contains(where: {
+                $0 is UIImagePickerController || $0 is PHPickerViewController
+            })
+            if hostsPicker {
+                vc.dismiss(animated: false)
+                return
+            }
+        }
+    }
+}
+
+/// Apresenta câmera/galeria a partir da window root (não do overlay SwiftUI).
+@MainActor
+enum RootMediaPickerPresenter {
+    private static var photoDelegate: RootPhotoPickerDelegate?
+    private static var videoLibraryDelegate: RootVideoPickerDelegate?
+    private static var videoCameraDelegate: RootVideoCameraDelegate?
+
+    /// Drop strong delegates so a dismissed-from-background picker não chama onPick atrasado.
+    static func cancelPendingCallbacks() {
+        photoDelegate = nil
+        videoLibraryDelegate = nil
+        videoCameraDelegate = nil
+    }
+
+    static func presentCamera(onPick: @escaping (UIImage?) -> Void) {
+        guard PhotoCaptureAvailability.isCameraAvailable,
+              let host = topViewController() else {
+            onPick(nil)
+            return
+        }
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.allowsEditing = false
+        picker.cameraCaptureMode = .photo
+        let delegate = RootPhotoPickerDelegate { image in
+            photoDelegate = nil
+            onPick(image)
+        }
+        photoDelegate = delegate
+        picker.delegate = delegate
+        host.present(picker, animated: true)
+    }
+
+    static func presentPhotoLibrary(onPick: @escaping (UIImage?) -> Void) {
+        guard let host = topViewController() else {
+            onPick(nil)
+            return
+        }
+        var configuration = PHPickerConfiguration(photoLibrary: .shared())
+        configuration.filter = .images
+        configuration.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: configuration)
+        let delegate = RootPhotoPickerDelegate { image in
+            photoDelegate = nil
+            onPick(image)
+        }
+        photoDelegate = delegate
+        picker.delegate = delegate
+        host.present(picker, animated: true)
+    }
+
+    static func presentVideoLibrary(onPick: @escaping (URL?) -> Void) {
+        guard let host = topViewController() else {
+            onPick(nil)
+            return
+        }
+        var configuration = PHPickerConfiguration(photoLibrary: .shared())
+        configuration.filter = .videos
+        configuration.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: configuration)
+        let delegate = RootVideoPickerDelegate { url in
+            videoLibraryDelegate = nil
+            onPick(url)
+        }
+        videoLibraryDelegate = delegate
+        picker.delegate = delegate
+        host.present(picker, animated: true)
+    }
+
+    static func presentVideoCamera(onPick: @escaping (URL?) -> Void) {
+        guard PhotoCaptureAvailability.isVideoCameraAvailable,
+              let host = topViewController() else {
+            onPick(nil)
+            return
+        }
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.mediaTypes = [UTType.movie.identifier]
+        picker.cameraCaptureMode = .video
+        picker.videoQuality = .typeMedium
+        let delegate = RootVideoCameraDelegate { url in
+            videoCameraDelegate = nil
+            onPick(url)
+        }
+        videoCameraDelegate = delegate
+        picker.delegate = delegate
+        host.present(picker, animated: true)
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+}
+
+@MainActor
+private final class RootPhotoPickerDelegate: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate, PHPickerViewControllerDelegate {
+    private let onPick: (UIImage?) -> Void
+
+    init(onPick: @escaping (UIImage?) -> Void) {
+        self.onPick = onPick
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true) { self.onPick(nil) }
+    }
+
+    func imagePickerController(
+        _ picker: UIImagePickerController,
+        didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+    ) {
+        let image = info[.originalImage] as? UIImage
+        picker.dismiss(animated: true) { self.onPick(image) }
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let provider = results.first?.itemProvider,
+              provider.canLoadObject(ofClass: UIImage.self) else {
+            onPick(nil)
+            return
+        }
+        provider.loadObject(ofClass: UIImage.self) { object, _ in
+            let image = object as? UIImage
+            DispatchQueue.main.async { self.onPick(image) }
+        }
+    }
+}
+
+@MainActor
+private final class RootVideoPickerDelegate: NSObject, PHPickerViewControllerDelegate {
+    private let onPick: (URL?) -> Void
+
+    init(onPick: @escaping (URL?) -> Void) {
+        self.onPick = onPick
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let provider = results.first?.itemProvider else {
+            onPick(nil)
+            return
+        }
+        let movieType = UTType.movie.identifier
+        guard provider.hasItemConformingToTypeIdentifier(movieType) else {
+            onPick(nil)
+            return
+        }
+        provider.loadFileRepresentation(forTypeIdentifier: movieType) { url, _ in
+            guard let url else {
+                DispatchQueue.main.async { self.onPick(nil) }
+                return
+            }
+            let temp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("healthfit-picked-\(UUID().uuidString).\(url.pathExtension)")
+            try? FileManager.default.removeItem(at: temp)
+            do {
+                try FileManager.default.copyItem(at: url, to: temp)
+                DispatchQueue.main.async { self.onPick(temp) }
+            } catch {
+                DispatchQueue.main.async { self.onPick(nil) }
+            }
+        }
+    }
+}
+
+@MainActor
+private final class RootVideoCameraDelegate: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    private let onPick: (URL?) -> Void
+
+    init(onPick: @escaping (URL?) -> Void) {
+        self.onPick = onPick
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true) { self.onPick(nil) }
+    }
+
+    func imagePickerController(
+        _ picker: UIImagePickerController,
+        didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+    ) {
+        let url = info[.mediaURL] as? URL
+        picker.dismiss(animated: true) { self.onPick(url) }
+    }
+}
+
 /// PHPicker nativo — abre rápido e evita travamentos do PhotosPicker dentro de List.
 struct LibraryImagePicker: UIViewControllerRepresentable {
     var onPick: (UIImage?) -> Void

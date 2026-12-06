@@ -191,6 +191,13 @@ struct RootView: View {
                     if returningFromBackground {
                         // Volta do 2º plano: limpa loading/Natal antes de limpar as flags.
                         prepareWelcomeIfAuthenticated(trigger: .returnFromBackground)
+                        // Nunca fica em loading escuro após background se o welcome já liberou.
+                        if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
+                            didCompleteWelcomeForSession = true
+                            showWelcomeMotivation = false
+                            welcomeContext = nil
+                            showChristmasGreeting = false
+                        }
                     } else if !shouldShowMainTab {
                         // Cold start: failsafe sem cortar “Bora treinar…” (~5s).
                         scheduleWelcomeFailsafe(delayNanoseconds: 8_000_000_000)

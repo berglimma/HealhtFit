@@ -26,11 +26,15 @@ struct RunRouteMapView: View {
     /// Pin "Fim" só após finalizar (resumo); durante o treino fica oculto.
     var showsEndPin: Bool = false
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var is3DEnabled = false
     @State private var didApplyInitialMode = false
     @State private var lastCameraUpdateAt: Date = .distantPast
     @State private var lastFollowedLatitude: CLLocationDegrees?
+    /// MapKit fica preto após background — remonta o `Map` só após `.background` real.
+    @State private var mapGeneration = 0
+    @State private var mapDidEnterBackground = false
 
     // Geometria do mapa fica em cache: recalcular a cada avaliação de `body`
     // (o treino ao vivo redesenha ~1×/s) travava o app em rotas longas.
@@ -211,8 +215,21 @@ struct RunRouteMapView: View {
                     MapPitchToggle()
                 }
             }
+            .id(mapGeneration)
             .frame(height: mapContentHeight)
             .clipShape(RoundedRectangle(cornerRadius: 14))
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    mapDidEnterBackground = true
+                    return
+                }
+                guard phase == .active, mapDidEnterBackground else { return }
+                mapDidEnterBackground = false
+                // Remount MapKit só em sessão ao vivo (GPS). No resumo estático o remount
+                // após foto/picker + background congelava a UI (tela preta).
+                guard showsUserLocation || followUser else { return }
+                mapGeneration &+= 1
+            }
             .onAppear {
                 // Só força 3D no resumo/diário quando o caller pede; ao vivo o usuário escolhe 2D/3D.
                 if !didApplyInitialMode {

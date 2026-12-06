@@ -323,6 +323,24 @@ final class WorkoutShareCardStore: ObservableObject {
         }
     }
 
+    /// Solta bitmaps do card na RAM (arquivo em disco permanece) — background / Jetsam.
+    func releasePreviewImagesFromMemory() {
+        individualPreviewImage = nil
+        duoPreviewImage = nil
+    }
+
+    /// Recarrega preview do disco se o metadata ainda existir.
+    func reloadPreviewImagesFromDiskIfNeeded() {
+        for slot in WorkoutShareCardSlot.allCases {
+            guard card(for: slot) != nil, previewImage(for: slot) == nil else { continue }
+            guard let url = imageURL(for: slot),
+                  FileManager.default.fileExists(atPath: url.path),
+                  let data = try? Data(contentsOf: url),
+                  let image = UIImage(data: data) else { continue }
+            setPreviewImage(image, slot: slot)
+        }
+    }
+
     private func setCard(_ payload: LastWorkoutShareCard, slot: WorkoutShareCardSlot) {
         switch slot {
         case .individual: lastIndividualCard = payload

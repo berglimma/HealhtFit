@@ -754,6 +754,10 @@ struct ActiveCardioView: View {
                 // Atualiza o cronômetro na hora — o Timer.publish às vezes atrasa no resume.
                 elapsedSeconds = activeElapsedSeconds()
                 UIApplication.shared.isIdleTimerDisabled = isOutdoorGPS && !isPaused && finishedSession == nil
+                // MapKit preto após background: tira o Map um frame e recoloca.
+                if isOutdoorGPS, isRunMapReady, !workoutStore.isActiveWorkoutMinimized, finishedSession == nil {
+                    isRunMapReady = false
+                }
                 // GPS / Watch: no próximo frame, para não bloquear o 1º paint ao voltar do background.
                 Task { @MainActor in
                     await Task.yield()
@@ -761,6 +765,9 @@ struct ActiveCardioView: View {
                     elapsedSeconds = activeElapsedSeconds()
                     if isOutdoorGPS {
                         runTracker.handleAppBecameActive()
+                        if !workoutStore.isActiveWorkoutMinimized {
+                            isRunMapReady = true
+                        }
                     }
                     // Só sincroniza; NÃO relauncha Watch app em loop (já é debounceado).
                     syncWithWatch()
@@ -821,6 +828,7 @@ struct ActiveCardioView: View {
                 workoutStore.replaceHistorySession(session)
             }
             finishedSession = session
+            workoutStore.presentPendingSummary(session)
         }
         .onChange(of: watchConnectivity.isWatchSessionPaused) { _, paused in
             guard !isFinishing, finishedSession == nil, !crossFitPrepActive else { return }
@@ -992,34 +1000,22 @@ struct ActiveCardioView: View {
             .presentationDetents([.medium])
         }
         .onDisappear {
-            // Hosted minimize keeps this view mounted; only stop if the session is gone.
-            guard finishedSession == nil else { return }
-            if workoutStore.activeSession != nil { return }
-            UIApplication.shared.isIdleTimerDisabled = false
-            runTracker.stop()
-            jumpMetrics.stop()
-            rowingMetrics.stop()
+            // Sempre para GPS ao destruir após finish/órfão — senão o indicador fica ligado
+            // e o host morto deixa tela preta no resume.
+            if finishedSession != nil || workoutStore.activeSession == nil {
+                UIApplication.shared.isIdleTimerDisabled = false
+                runTracker.stop()
+                jumpMetrics.stop()
+                rowingMetrics.stop()
+                return
+            }
+            // Hosted minimize: sessão viva, mantém o tracker.
         }
         .onChange(of: openFinishTick) { _, tick in
             guard tick > 0 else { return }
             handleExternalFinishTickIfNeeded()
         }
-        .fullScreenCover(item: $finishedSession) { session in
-            WorkoutSummaryView(
-                session: session,
-                onFinish: {
-                    finishedSession = nil
-                    closeHostedWorkout()
-                },
-                onReturnToWorkoutList: {
-                    onReturnToWorkoutList?()
-                    finishedSession = nil
-                    DispatchQueue.main.async {
-                        closeHostedWorkout()
-                    }
-                }
-            )
-        }
+        // Resumo sobe para MainTabView (`pendingSummarySession`) — evita fullScreenCover preto.
     }
 
     private func closeHostedWorkout() {
@@ -3119,6 +3115,7 @@ struct ActiveCardioView: View {
                let last = workoutStore.sessionHistory.first,
                last.autoEndedByInactivity {
                 finishedSession = last
+                workoutStore.presentPendingSummary(last)
             } else if finishedSession == nil {
                 closeHostedWorkout()
             }
@@ -3336,6 +3333,7 @@ struct ActiveCardioView: View {
         }
 
         finishedSession = session
+        workoutStore.presentPendingSummary(session)
         workoutStore.endSession(persisting: session)
     }
 

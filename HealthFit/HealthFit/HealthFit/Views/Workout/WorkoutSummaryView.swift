@@ -17,6 +17,7 @@ struct WorkoutSummaryView: View {
     @EnvironmentObject var workoutStore: WorkoutStore
     @EnvironmentObject var shareCardStore: WorkoutShareCardStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var appUpdateService = AppUpdateService.shared
 
     let session: WorkoutSession
@@ -41,10 +42,6 @@ struct WorkoutSummaryView: View {
     // Mídia pós-treino (opcional — foto/vídeo com overlay estilo Strava)
     @State private var resultMedia: WorkoutResultPickedMedia?
     @State private var showMediaSourceDialog = false
-    @State private var showMediaCameraPicker = false
-    @State private var showMediaGalleryPicker = false
-    @State private var showMediaVideoGalleryPicker = false
-    @State private var showMediaVideoCameraPicker = false
     @State private var isPreparingMediaShare = false
     @State private var mediaLoadFailed = false
     @State private var resultMediaOverlayLayout = WorkoutResultMediaOverlayLayout.default
@@ -66,8 +63,23 @@ struct WorkoutSummaryView: View {
     @State private var showRouteFlyover = false
     @State private var constancyCalendarFeedback: String?
     @State private var isSendingToConstancyCalendar = false
+    /// No background: tira MapKit + bitmaps da memória (evita jetsam/tela preta no resume).
+    @State private var suspendHeavyUI = false
+    /// Evita Alert → PHPicker empilhados (Crashlytics: PlatformAlertController → PHPicker → freeze).
+    @State private var pendingMediaSource: PendingMediaSource?
+    /// Cancela present atrasado (0.4s) se o app for para background no meio do fluxo.
+    @State private var mediaPresentGeneration = 0
+
+    private enum PendingMediaSource {
+        case camera
+        case gallery
+        case videoGallery
+        case videoCamera
+    }
 
     private let shareCardAnchorID = "workoutShareCard"
+    /// Preview em memória — disco já guarda até 1280px via WorkoutCheckInPhotoStore.
+    private static let displayPhotoMaxSide: CGFloat = 720
 
     private var athleteDisplayName: String {
         authService.currentUser?.greetingName
@@ -141,7 +153,11 @@ struct WorkoutSummaryView: View {
                             tennisPerformanceSection(tennis)
                         }
                         if shouldShowRouteMap {
-                            runRouteSection
+                            if suspendHeavyUI {
+                                suspendedRouteMapPlaceholder
+                            } else {
+                                runRouteSection
+                            }
                         }
                         // Musculação-only: pré-treino, breakdown por exercício e totais de força.
                         if !isCardioSession {
@@ -152,7 +168,11 @@ struct WorkoutSummaryView: View {
                         emailSection
                         shareAchievementSection
                             .id(shareCardAnchorID)
-                        workoutResultMediaSection
+                        if suspendHeavyUI, liveSessionHasCheckInPhoto || resultMedia != nil {
+                            suspendedMediaPlaceholder
+                        } else {
+                            workoutResultMediaSection
+                        }
                         finishButton
                     }
                     .padding(DeviceLayout.adaptivePadding(for: horizontalSizeClass))
@@ -176,18 +196,33 @@ struct WorkoutSummaryView: View {
                 if session.isKitesurfSession || session.isSurfSession {
                     shareMapStyle = .perspective3D
                 }
+                // Evita re-render pesado se o card desta sessão já está em cache.
                 shareCardStore.remember(
                     session: session,
                     athleteName: athleteDisplayName,
                     motivationLine: shareMotivation,
-                    recentSessions: workoutStore.sessionHistory,
+                    recentSessions: Array(workoutStore.sessionHistory.prefix(12)),
                     profileImage: authService.profileImage
                 )
+                restoreCheckInPhotoIfNeeded()
                 // Early end: bring the share card into view (section is below email / totals).
                 if session.endedEarly {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         focusShareCard()
                     }
+                }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                // Só fecha picker/alert UIKit. NÃO desmonta mapa/foto — isso + remount
+                // no resume congelava a UI (tela preta) mesmo sem foto escolhida.
+                dismissMediaPickersForBackground()
+            }
+            if phase == .active {
+                // Se um ciclo antigo deixou placeholders, volta a UI normal.
+                if suspendHeavyUI {
+                    resumeHeavyUIAfterForeground()
                 }
             }
         }
@@ -205,68 +240,34 @@ struct WorkoutSummaryView: View {
             titleVisibility: .visible
         ) {
             if PhotoCaptureAvailability.isCameraAvailable {
-                Button("Câmera") {
-                    DispatchQueue.main.async { showMediaCameraPicker = true }
-                }
+                Button("Câmera") { pendingMediaSource = .camera }
             }
-            Button("Galeria") {
-                DispatchQueue.main.async { showMediaGalleryPicker = true }
-            }
-            Button("Vídeo") {
-                DispatchQueue.main.async { showMediaVideoGalleryPicker = true }
-            }
+            Button("Galeria") { pendingMediaSource = .gallery }
+            Button("Vídeo") { pendingMediaSource = .videoGallery }
             if PhotoCaptureAvailability.isVideoCameraAvailable {
-                Button("Gravar vídeo") {
-                    DispatchQueue.main.async { showMediaVideoCameraPicker = true }
-                }
+                Button("Gravar vídeo") { pendingMediaSource = .videoCamera }
             }
-            Button("Cancelar", role: .cancel) {}
+            Button("Cancelar", role: .cancel) {
+                pendingMediaSource = nil
+            }
         } message: {
             Text("A mídia recebe duração, kcal e outros dados da sessão com a marca HealthFit. Opcional — não impede fechar o treino.")
         }
-        .sheet(isPresented: $showMediaGalleryPicker) {
-            LibraryImagePicker { image in
-                showMediaGalleryPicker = false
-                guard let image else { return }
-                resultMedia = .photo(image)
-                resultMediaOverlayLayout = .default
-                persistCheckInPhoto(image)
-                offerSavePhotoToGallery(image)
-            }
-            .ignoresSafeArea()
-        }
-        .sheet(isPresented: $showMediaCameraPicker) {
-            CameraImagePicker { image in
-                showMediaCameraPicker = false
-                guard let image else { return }
-                resultMedia = .photo(image)
-                resultMediaOverlayLayout = .default
-                persistCheckInPhoto(image)
-                offerSavePhotoToGallery(image)
-            }
-            .ignoresSafeArea()
-        }
-        .sheet(isPresented: $showMediaVideoGalleryPicker) {
-            LibraryVideoPicker { url in
-                showMediaVideoGalleryPicker = false
-                guard let url else {
-                    mediaLoadFailed = true
-                    return
+        .onChange(of: showMediaSourceDialog) { _, isPresented in
+            // Só abre o picker DEPOIS do PlatformAlertController sumir — evita stack modal + tela preta.
+            guard !isPresented, let source = pendingMediaSource else { return }
+            pendingMediaSource = nil
+            let generation = mediaPresentGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                // Background / dismiss cancelou este ciclo — não apresenta PHPicker órfão.
+                guard generation == mediaPresentGeneration else { return }
+                switch source {
+                case .camera: presentRootCameraPicker()
+                case .gallery: presentRootGalleryPicker()
+                case .videoGallery: presentRootVideoGalleryPicker()
+                case .videoCamera: presentRootVideoCameraPicker()
                 }
-                applyPickedVideo(url: url)
             }
-            .ignoresSafeArea()
-        }
-        .sheet(isPresented: $showMediaVideoCameraPicker) {
-            CameraVideoPicker { url in
-                showMediaVideoCameraPicker = false
-                guard let url else {
-                    mediaLoadFailed = true
-                    return
-                }
-                applyPickedVideo(url: url)
-            }
-            .ignoresSafeArea()
         }
         .alert("Não foi possível carregar a mídia", isPresented: $mediaLoadFailed) {
             Button("OK", role: .cancel) {}
@@ -764,7 +765,8 @@ struct WorkoutSummaryView: View {
     private func applyPickedVideo(url: URL) {
         Task {
             if let poster = await WorkoutResultMediaOverlayRenderer.posterFrame(fromVideoURL: url) {
-                resultMedia = .video(url: url, poster: poster)
+                let ready = displayReadyPhoto(poster)
+                resultMedia = .video(url: url, poster: ready)
                 resultMediaOverlayLayout = .default
                 persistCheckInPhoto(poster)
             } else {
@@ -776,6 +778,101 @@ struct WorkoutSummaryView: View {
     private func persistCheckInPhoto(_ image: UIImage) {
         let ok = workoutStore.attachCheckInPhoto(sessionId: session.id, image: image)
         constancyCalendarFeedback = ok ? nil : "Não foi possível salvar no calendário Constância."
+    }
+
+    private func dismissMediaPickersForBackground() {
+        // Invalida present atrasado ANTES de fechar o dialog — senão o onChange agenda PHPicker
+        // e o resume fica com modal UIKit preto por cima do resumo.
+        mediaPresentGeneration &+= 1
+        pendingMediaSource = nil
+        showMediaSourceDialog = false
+        showShareSheet = false
+        showRouteFlyover = false
+        showReportPDFShare = false
+        showSavePhotoToGalleryPrompt = false
+        showGallerySaveAlert = false
+        MediaPickerPresentationCleanup.dismissOrphanedPickers()
+    }
+
+    private func suspendHeavyUIForBackground() {
+        suspendHeavyUI = true
+        // Foto já está no disco (check-in); solta UIImage/MapKit da RAM sob Jetsam.
+        resultMedia = nil
+        shareImage = nil
+        pendingGalleryImage = nil
+        shareItems = []
+        reportPDFURL = nil
+    }
+
+    private func resumeHeavyUIAfterForeground() {
+        suspendHeavyUI = false
+        restoreCheckInPhotoIfNeeded()
+    }
+
+    private func restoreCheckInPhotoIfNeeded() {
+        guard resultMedia == nil, !suspendHeavyUI else { return }
+        let live = workoutStore.sessionHistory.first(where: { $0.id == session.id }) ?? session
+        guard let image = WorkoutCheckInPhotoStore.loadThumbnail(
+            fileName: live.checkInPhotoFileName,
+            maxSide: Self.displayPhotoMaxSide
+        ) else { return }
+        resultMedia = .photo(image)
+    }
+
+    private func displayReadyPhoto(_ image: UIImage) -> UIImage {
+        let maxSide = Self.displayPhotoMaxSide
+        let longest = max(image.size.width * image.scale, image.size.height * image.scale)
+        guard longest > maxSide else { return image }
+        let ratio = maxSide / longest
+        let size = CGSize(width: image.size.width * image.scale * ratio, height: image.size.height * image.scale * ratio)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private func presentRootCameraPicker() {
+        RootMediaPickerPresenter.presentCamera { image in
+            guard let image else { return }
+            let ready = displayReadyPhoto(image)
+            resultMedia = .photo(ready)
+            resultMediaOverlayLayout = .default
+            persistCheckInPhoto(image)
+            offerSavePhotoToGallery(image)
+        }
+    }
+
+    private func presentRootGalleryPicker() {
+        RootMediaPickerPresenter.presentPhotoLibrary { image in
+            guard let image else { return }
+            let ready = displayReadyPhoto(image)
+            resultMedia = .photo(ready)
+            resultMediaOverlayLayout = .default
+            persistCheckInPhoto(image)
+            offerSavePhotoToGallery(image)
+        }
+    }
+
+    private func presentRootVideoGalleryPicker() {
+        RootMediaPickerPresenter.presentVideoLibrary { url in
+            guard let url else {
+                mediaLoadFailed = true
+                return
+            }
+            applyPickedVideo(url: url)
+        }
+    }
+
+    private func presentRootVideoCameraPicker() {
+        RootMediaPickerPresenter.presentVideoCamera { url in
+            guard let url else {
+                mediaLoadFailed = true
+                return
+            }
+            applyPickedVideo(url: url)
+        }
     }
 
     /// Envia a mídia atual (com overlay) ao calendário Constância; se ainda não houver mídia, abre o seletor.
@@ -2121,6 +2218,38 @@ struct WorkoutSummaryView: View {
         }
         shareItems = [url]
         showShareSheet = true
+    }
+
+    private var suspendedRouteMapPlaceholder: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Rota GPS", systemImage: "map")
+                .font(.headline)
+                .foregroundStyle(AppTheme.textPrimary)
+            RoundedRectangle(cornerRadius: 14)
+                .fill(AppTheme.cardBackground)
+                .frame(height: 120)
+                .overlay {
+                    Text("Mapa pausado em segundo plano")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+        }
+    }
+
+    private var suspendedMediaPlaceholder: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Mídia do treino", systemImage: "photo")
+                .font(.headline)
+                .foregroundStyle(AppTheme.textPrimary)
+            RoundedRectangle(cornerRadius: 14)
+                .fill(AppTheme.cardBackground)
+                .frame(height: 100)
+                .overlay {
+                    Text("Foto salva — recarrega ao voltar")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+        }
     }
 
     @ViewBuilder

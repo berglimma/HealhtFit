@@ -38,6 +38,8 @@ struct MainTabView: View {
     @State private var requestCardioFinishTick = 0
     /// Só true depois que remount falhou de verdade — evita flash preto no start da corrida.
     @State private var isStuckWithoutHost = false
+    /// Só remonta o resumo após `.background` real (não Control Center).
+    @State private var didEnterBackgroundForSummary = false
 
     private let homeTabTag = 0
     private let assistantTabTag = 3
@@ -113,6 +115,18 @@ struct MainTabView: View {
         rootWithLifecycle
             .onChange(of: workoutStore.activeSession?.id) { _, _ in
                 syncActiveWorkoutHosting()
+                // Pós-finish: sessão limpa com resumo aberto → derruba host (Map/GPS).
+                // Não fazer isso ao abrir card antigo com treino ainda ativo/minimizado.
+                if workoutStore.activeSession == nil, workoutStore.pendingSummarySession != nil {
+                    clearHostedWorkoutOverlays()
+                }
+            }
+            .onChange(of: workoutStore.pendingSummarySession?.id) { _, id in
+                // Só limpa host se não há sessão ativa (card histórico). Com treino vivo,
+                // matar o host aqui zera GPS/StateObject.
+                if id != nil, workoutStore.activeSession == nil {
+                    clearHostedWorkoutOverlays()
+                }
             }
             .onChange(of: workoutStore.isActiveWorkoutMinimized) { _, _ in
                 syncActiveWorkoutHosting()
@@ -246,6 +260,38 @@ struct MainTabView: View {
             hostedActiveCardioOverlay
             hostedActiveMeditationOverlay
             stuckWorkoutRecoveryOverlay
+            pendingWorkoutSummaryOverlay
+        }
+    }
+
+    /// Resumo fora do HostedActiveWorkoutChrome.
+    /// Mantém a view montada no background — desmontar + remount com picker/alert de foto
+    /// deixava UIKit órfão e tela preta ao voltar (mesmo sem foto escolhida).
+    @ViewBuilder
+    private var pendingWorkoutSummaryOverlay: some View {
+        if let session = workoutStore.pendingSummarySession {
+            WorkoutSummaryView(
+                session: session,
+                onFinish: {
+                    dismissPendingWorkoutSummary(returnToWorkouts: false)
+                },
+                onReturnToWorkoutList: workoutStore.pendingSummaryReturnsToWorkouts
+                    ? { dismissPendingWorkoutSummary(returnToWorkouts: true) }
+                    : nil
+            )
+            .id("pending-summary-\(session.id)")
+            .background(AppTheme.background.ignoresSafeArea())
+            .zIndex(20)
+        }
+    }
+
+    private func dismissPendingWorkoutSummary(returnToWorkouts: Bool) {
+        workoutStore.clearPendingSummary()
+        clearHostedWorkoutOverlays()
+        workoutStore.notifyActiveWorkoutUIClosed()
+        if returnToWorkouts {
+            loadedTabs.insert(workoutsTabTag)
+            selectedTab = workoutsTabTag
         }
     }
 
@@ -426,13 +472,30 @@ struct MainTabView: View {
         // Só fecha teclado ao ir para background. Em `.inactive`/`.active` (ficha, Control Center,
         // animação de teclado) o endEditing global impede digitar em TextField (ex.: medidas).
         if phase == .background {
+            didEnterBackgroundForSummary = true
             KeyboardDismiss.hide()
+            // Câmera/galeria do resumo + background = UIKit órfão (tela preta).
+            // NÃO desmonta o WorkoutSummaryView — remount com dialog/picker/alert abertos congela.
+            MediaPickerPresentationCleanup.dismissOrphanedPickers()
+            if workoutStore.pendingSummarySession != nil {
+                shareCardStore.releasePreviewImagesFromMemory()
+            }
             reclaimMemoryUnderPressure(reason: .background)
         }
         if phase == .active {
             ClimbingGearService.shared.notifyInspectionIfNeeded()
             // Remonta UI do treino se a sessão ainda existe (overlays foram liberados no background).
             syncActiveWorkoutHosting()
+            if didEnterBackgroundForSummary {
+                // Só limpa pickers órfãos após background real (não no resume do Control Center).
+                MediaPickerPresentationCleanup.dismissOrphanedPickers()
+                if workoutStore.pendingSummarySession != nil {
+                    // Garante flag antiga zerada se build anterior suspendeu e ficou presa.
+                    workoutStore.resumePendingSummaryUI()
+                    shareCardStore.reloadPreviewImagesFromDiskIfNeeded()
+                }
+            }
+            didEnterBackgroundForSummary = false
             Task { @MainActor in
                 await remountStuckWorkoutHostIfNeeded()
             }
@@ -457,14 +520,14 @@ struct MainTabView: View {
             }
         }
 
+        // Memory warning: corta caches. Com resumo aberto NÃO destrói abas —
+        // esvaziar loadedTabs sob o overlay deixava só fundo escuro se a UI do resumo falhasse.
         if reason == .warning {
-            // Memória crítica: mantém home + aba atual; limpa caches pesados.
             loadedTabs = [0, selectedTab]
             CoverAssetDecoder.shared.clear()
             Task { await PulseImageCache.shared.clear() }
             URLCache.shared.removeAllCachedResponses()
         } else {
-            // Background normal: só solta capas decodificadas — abas ficam montadas.
             CoverAssetDecoder.shared.clear()
         }
     }

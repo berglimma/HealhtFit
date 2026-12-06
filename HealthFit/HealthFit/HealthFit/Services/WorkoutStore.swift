@@ -41,9 +41,37 @@ final class WorkoutStore: ObservableObject {
     let sessionAutoEnded = PassthroughSubject<WorkoutSession, Never>()
     /// Incrementado quando o overlay de treino/meditação do MainTab fecha (Fechar no resumo).
     @Published private(set) var activeWorkoutUICloseTick: Int = 0
+    /// Resumo pós-treino apresentado no MainTab (ZStack) — evita `fullScreenCover` preto após background.
+    @Published private(set) var pendingSummarySession: WorkoutSession?
+    /// Só no fim de sessão ativa: "Fechar" volta à aba Treinos.
+    @Published private(set) var pendingSummaryReturnsToWorkouts = false
+    /// Em background: desmonta o WorkoutSummaryView ( Mantém a sessão) — corta ~Map/foto e evita UI freeze.
+    @Published private(set) var isPendingSummarySuspended = false
 
     func notifyActiveWorkoutUIClosed() {
         activeWorkoutUICloseTick += 1
+    }
+
+    func presentPendingSummary(_ session: WorkoutSession, returnToWorkoutsOnClose: Bool = true) {
+        pendingSummaryReturnsToWorkouts = returnToWorkoutsOnClose
+        isPendingSummarySuspended = false
+        pendingSummarySession = session
+    }
+
+    func clearPendingSummary() {
+        pendingSummarySession = nil
+        pendingSummaryReturnsToWorkouts = false
+        isPendingSummarySuspended = false
+    }
+
+    func suspendPendingSummaryUI() {
+        guard pendingSummarySession != nil else { return }
+        isPendingSummarySuspended = true
+    }
+
+    func resumePendingSummaryUI() {
+        guard pendingSummarySession != nil else { return }
+        isPendingSummarySuspended = false
     }
 
     @Published private(set) var isExerciseTimerPaused = false
@@ -106,6 +134,9 @@ final class WorkoutStore: ObservableObject {
         isFullscreenCameraPresented = false
         hasShownStartMotivation = false
         hasBoundActiveWorkoutUI = false
+        pendingSummarySession = nil
+        pendingSummaryReturnsToWorkouts = false
+        isPendingSummarySuspended = false
         UserScopedDefaults.remove(logicalKey: ScopedKey.sheets, uid: uid, legacyKey: storageKey)
         UserScopedDefaults.remove(logicalKey: ScopedKey.history, uid: uid, legacyKey: historyKey)
         cloudUserId = nil

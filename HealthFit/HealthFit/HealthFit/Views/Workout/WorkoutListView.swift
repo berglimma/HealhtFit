@@ -644,8 +644,6 @@ struct MobilityWorkoutHubView: View {
     @EnvironmentObject var workoutStore: WorkoutStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    @State private var selectedRecentSession: WorkoutSession?
-
     private var recommendedSheets: [WorkoutSheet] {
         workoutStore.mobilityStandardWorkoutSheets
     }
@@ -683,7 +681,9 @@ struct MobilityWorkoutHubView: View {
 
                 RecentCompletedWorkoutsSection(
                     sessions: recentCompletedSessions,
-                    selectedSession: $selectedRecentSession
+                    onSelect: { session in
+                        workoutStore.presentPendingSummary(session, returnToWorkoutsOnClose: false)
+                    }
                 )
             }
             .padding(DeviceLayout.adaptivePadding(for: horizontalSizeClass))
@@ -692,12 +692,6 @@ struct MobilityWorkoutHubView: View {
         .background(AppTheme.background)
         .navigationTitle("Mobilidade")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $selectedRecentSession) { session in
-            WorkoutSummaryView(
-                session: session,
-                onFinish: { selectedRecentSession = nil }
-            )
-        }
     }
 
     private var hubHeader: some View {
@@ -795,7 +789,6 @@ struct GenderWorkoutHubView: View {
 
     @State private var sheetToEdit: WorkoutSheet?
     @State private var sheetPendingDeletion: WorkoutSheet?
-    @State private var selectedRecentSession: WorkoutSession?
     @State private var showScanWorkout = false
     @State private var showExperiencePrompt = false
     @State private var showExperiencePicker = false
@@ -972,7 +965,9 @@ struct GenderWorkoutHubView: View {
 
                     RecentCompletedWorkoutsSection(
                         sessions: recentCompletedSessions,
-                        selectedSession: $selectedRecentSession
+                        onSelect: { session in
+                            workoutStore.presentPendingSummary(session, returnToWorkoutsOnClose: false)
+                        }
                     )
                 }
                 .padding(DeviceLayout.adaptivePadding(for: horizontalSizeClass))
@@ -1059,12 +1054,6 @@ struct GenderWorkoutHubView: View {
         }
         .sheet(item: $sheetToEdit) { sheet in
             CreateWorkoutView(editingSheet: sheet)
-        }
-        .sheet(item: $selectedRecentSession) { session in
-            WorkoutSummaryView(
-                session: session,
-                onFinish: { selectedRecentSession = nil }
-            )
         }
         .alert("Excluir treino?", isPresented: deletionAlertBinding) {
             Button("Excluir", role: .destructive) {
@@ -1313,7 +1302,7 @@ struct GenderWorkoutHubView: View {
 
 struct RecentCompletedWorkoutsSection: View {
     let sessions: [WorkoutSession]
-    @Binding var selectedSession: WorkoutSession?
+    var onSelect: (WorkoutSession) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1338,7 +1327,7 @@ struct RecentCompletedWorkoutsSection: View {
                 LazyVStack(spacing: 12) {
                     ForEach(sessions) { session in
                         Button {
-                            selectedSession = session
+                            onSelect(session)
                         } label: {
                             RecentWorkoutSessionCard(session: session)
                         }

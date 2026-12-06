@@ -122,23 +122,13 @@ struct ActiveMeditationView: View {
             isFinishing = true
             watchConnectivity.stopWorkoutOnWatch()
             finishedSession = ended
+            workoutStore.presentPendingSummary(ended)
         }
         .onChange(of: watchConnectivity.watchForcedSessionCloseTick) { _, tick in
             guard tick > 0, !isFinishing, finishedSession == nil else { return }
             finishMeditation()
         }
-        .fullScreenCover(item: $finishedSession) { session in
-            WorkoutSummaryView(
-                session: session,
-                onFinish: {
-                    closeMeditationHost()
-                },
-                onReturnToWorkoutList: {
-                    onReturnToWorkoutList?()
-                    closeMeditationHost()
-                }
-            )
-        }
+        // Resumo sobe para MainTabView (`pendingSummarySession`) — evita fullScreenCover preto.
     }
 
     private func ensureWatchMeditationActive() {
@@ -343,6 +333,7 @@ struct ActiveMeditationView: View {
             if let last = workoutStore.sessionHistory.first,
                last.autoEndedByInactivity {
                 finishedSession = last
+                workoutStore.presentPendingSummary(last)
             } else {
                 isFinishing = false
                 closeMeditationHost()
@@ -385,6 +376,7 @@ struct ActiveMeditationView: View {
         }
 
         finishedSession = session
+        workoutStore.presentPendingSummary(session)
         workoutStore.endSession(persisting: session)
     }
 }

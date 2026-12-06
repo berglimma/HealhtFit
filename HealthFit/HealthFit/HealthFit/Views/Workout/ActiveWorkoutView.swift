@@ -285,22 +285,7 @@ struct ActiveWorkoutView: View {
                 }
             }
         }
-        .fullScreenCover(item: $finishedSession) { session in
-            WorkoutSummaryView(
-                session: session,
-                onFinish: {
-                    finishedSession = nil
-                    closeHostedWorkout()
-                },
-                onReturnToWorkoutList: {
-                    onReturnToWorkoutList?()
-                    finishedSession = nil
-                    DispatchQueue.main.async {
-                        closeHostedWorkout()
-                    }
-                }
-            )
-        }
+        // Resumo sobe para MainTabView (`pendingSummarySession`) — evita fullScreenCover preto.
         .onChange(of: openEarlyEndTick) { _, tick in
             guard tick > 0, !isFinishing else { return }
             requestEarlyEnd()
@@ -713,8 +698,9 @@ struct ActiveWorkoutView: View {
         watchConnectivity.sendRestTimerStop()
         watchConnectivity.stopWorkoutOnWatch()
         WorkoutLiveActivitySync.end()
-        // Mesma ordem do finishWorkout: resumo primeiro, para não perder o host.
+        // Mesma ordem do finishWorkout: resumo no MainTab, host fica por baixo.
         finishedSession = session
+        workoutStore.presentPendingSummary(session)
     }
 
     private func completeSet(for exercise: Exercise) {
@@ -841,9 +827,9 @@ struct ActiveWorkoutView: View {
             athleteName: authService.currentUser?.greetingName ?? "Atleta"
         )
 
-        // Define o resumo ANTES de limpar activeSession, para o fullScreenCover
-        // aparecer mesmo se o MainTabView reagir ao fim da sessão.
+        // Resumo no MainTab (ZStack) ANTES de limpar activeSession — evita fullScreenCover preto.
         finishedSession = session
+        workoutStore.presentPendingSummary(session)
         workoutStore.endSession(persisting: session)
     }
 }
