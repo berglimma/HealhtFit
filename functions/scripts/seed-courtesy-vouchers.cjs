@@ -5,10 +5,11 @@
  * Gera vouchers de cortesia (padrão: 40×30 dias por plano) e grava no Firestore.
  *
  * Uso (na pasta functions):
- *   CODES_PER_PLAN=10 BATCH_ID=dist-10x-30d node scripts/seed-courtesy-vouchers.cjs --local-only
+ *   CODES_PER_PLAN=10 BATCH_ID=dist-10x-30d VOUCHER_OUT=courtesy-vouchers-x node scripts/seed-courtesy-vouchers.cjs --local-only
+ *   node scripts/seed-courtesy-vouchers.cjs --from-csv ../HealthFit/AppStore/courtesy-vouchers-natal-7d.local.csv
  *   COURTESY_SEED_KEY=... npm run seed:courtesy:deploy
  *
- * Idempotente: se o lote (BATCH_ID) já existir no Firestore, só reimprime os códigos.
+ * Idempotente: códigos já gravados são ignorados no commit; lote existente (BATCH_ID) só reimprime.
  */
 
 const fs = require("fs");
@@ -55,10 +56,11 @@ function writeLocalLists(grouped, outBase = "courtesy-vouchers.local") {
   fs.mkdirSync(dir, {recursive: true});
 
   const lines = [
-    "# Vouchers de cortesia HealthFit — 30 dias",
+    `# Vouchers de cortesia HealthFit — ${DURATION_DAYS} dias`,
     "",
     "Uso interno. **Não publique** este arquivo (está no .gitignore).",
-    "Cada código é de **uso único**. Resgate: Perfil → Meu plano → Tenho um código de cortesia.",
+    "Cada código é de **uso único**. Resgate: Perfil → Meu plano → Tenho um código de cortesia (TestFlight/Debug).",
+    "Na App Store use Offer Codes da Apple.",
     "",
     `Lote: ${BATCH_ID}`,
     `Validade do brinde após o resgate: ${DURATION_DAYS} dias`,
@@ -193,11 +195,22 @@ async function deployViaCloudFunction(csvPath) {
   return body;
 }
 
+function resolveCsvPath(dir) {
+  const fromArgIdx = process.argv.indexOf("--from-csv");
+  if (fromArgIdx >= 0 && process.argv[fromArgIdx + 1]) {
+    return path.resolve(process.argv[fromArgIdx + 1]);
+  }
+  if (process.env.CSV_PATH) {
+    return path.resolve(process.env.CSV_PATH);
+  }
+  return path.join(dir, "courtesy-vouchers.local.csv");
+}
+
 async function main() {
   const localOnly = process.argv.includes("--local-only");
   const deploy = process.argv.includes("--deploy");
   const dir = path.join(repoRoot(), "HealthFit", "AppStore");
-  const csvPath = path.join(dir, "courtesy-vouchers.local.csv");
+  const csvPath = resolveCsvPath(dir);
 
   if (deploy) {
     await deployViaCloudFunction(csvPath);
@@ -216,8 +229,28 @@ async function main() {
   }
 
   initializeFirebaseAdmin();
-  const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+  const {getFirestore} = require("firebase-admin/firestore");
   const db = getFirestore();
+
+  // Seed direto de um CSV de lote (ex.: --from-csv …/courtesy-vouchers-natal-7d.local.csv).
+  // Não reescreve os arquivos locais — só sobe o que já foi gerado.
+  if (process.argv.includes("--from-csv") || process.env.CSV_PATH) {
+    if (!fs.existsSync(csvPath)) {
+      throw new Error(`CSV não encontrado: ${csvPath}`);
+    }
+    const parsed = parseLocalCsv(csvPath);
+    if (parsed.length === 0) {
+      throw new Error(`CSV vazio: ${csvPath}`);
+    }
+    await commitVouchers(db, parsed);
+    const durationHint = parsed[0]?.durationDays || DURATION_DAYS;
+    const batchHint = parsed[0]?.batchId || BATCH_ID;
+    console.log(
+      `Enviados ${parsed.length} códigos do CSV (${batchHint}, ${durationHint}d) para o Firestore.`
+    );
+    console.log(csvPath);
+    return;
+  }
 
   const existingSnap = await db
     .collection("courtesyVouchers")
@@ -270,13 +303,19 @@ function parseLocalCsv(csvPath) {
   const lines = text.split(/\r?\n/).slice(1);
   const docs = [];
   for (const line of lines) {
-    const [plan, code] = line.split(",");
+    const parts = line.split(",");
+    const plan = (parts[0] || "").trim();
+    const code = (parts[1] || "").trim();
     if (!plan || !code) continue;
+    const durationFromCsv = Number(parts[2]);
+    const batchFromCsv = (parts[3] || "").trim();
     docs.push({
-      code: code.trim(),
-      plan: plan.trim(),
-      durationDays: DURATION_DAYS,
-      batchId: BATCH_ID,
+      code,
+      plan,
+      durationDays: Number.isFinite(durationFromCsv) && durationFromCsv > 0
+        ? durationFromCsv
+        : DURATION_DAYS,
+      batchId: batchFromCsv || BATCH_ID,
       redeemedBy: null,
       redeemedAt: null,
     });

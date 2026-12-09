@@ -3174,7 +3174,20 @@ struct ActiveCardioView: View {
         session.caloriesBurned = liveCalories
         if config.hasDistanceTarget || config.isFreeRun || isOutdoorGPS || isSwimming || isTreadmill {
             // Persiste nil em vez de 0 — evita “0.00 km” nos cards quando a rota ainda pode resolver.
-            session.completedDistanceKm = distanceKm > 0.0005 ? distanceKm : nil
+            var persistedKm = distanceKm > 0.0005 ? distanceKm : nil
+            // Fallback: GPS zerado mas pedômetro andou — senão o card fica "—" (ex.: iPhone Air no bolso).
+            if persistedKm == nil,
+               isOutdoorGPS,
+               trackingModality.usesFootTracking {
+                let steps = session.stepCount ?? liveSteps
+                if steps > 40 {
+                    let stepsKm = RunTrackingMath.distanceKm(fromSteps: steps)
+                    if stepsKm >= 0.08 {
+                        persistedKm = stepsKm
+                    }
+                }
+            }
+            session.completedDistanceKm = persistedKm
         } else {
             session.completedDistanceKm = nil
         }

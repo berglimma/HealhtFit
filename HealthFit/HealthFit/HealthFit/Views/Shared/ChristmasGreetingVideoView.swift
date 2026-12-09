@@ -10,7 +10,6 @@ struct ChristmasGreetingVideoView: View {
     @State private var showEndBadge = false
     @State private var didFinish = false
     @State private var textAppeared = false
-    @State private var overlayOpacity: Double = 1
 
     var body: some View {
         ZStack {
@@ -68,11 +67,15 @@ struct ChristmasGreetingVideoView: View {
 
             skipButton
         }
-        .opacity(overlayOpacity)
         .onAppear {
             start()
             withAnimation(.easeOut(duration: 0.55).delay(0.15)) {
                 textAppeared = true
+            }
+            // Failsafe iPad: se o player/timer travar, não fica tela preta eterna.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(14))
+                finish()
             }
         }
         .onDisappear(perform: cleanup)
@@ -228,15 +231,10 @@ struct ChristmasGreetingVideoView: View {
     private func finish() {
         guard !didFinish else { return }
         didFinish = true
-        // Transição suave para o dashboard.
-        withAnimation(.easeInOut(duration: 0.75)) {
-            overlayOpacity = 0
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(720))
-            cleanup()
-            onFinished()
-        }
+        // Dismiss imediato — fade de opacity + AVPlayerLayer no iPad deixava
+        // só o Color.black (tela escura) ao abrir/fechar ou voltar do background.
+        cleanup()
+        onFinished()
     }
 
     private func cleanup() {

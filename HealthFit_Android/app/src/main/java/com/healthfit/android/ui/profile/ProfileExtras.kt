@@ -1,9 +1,12 @@
 package com.healthfit.android.ui.profile
 
+import com.healthfit.core.auth.PersonNamePolicy
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,10 +36,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.healthfit.android.R
@@ -56,14 +61,25 @@ private val FieldColors
 
 @Composable
 fun NicknameSection(name: String, onName: (String) -> Unit) {
+    val trimmed = name.trim()
+    val invalid = trimmed.isNotEmpty() && !PersonNamePolicy.isValid(trimmed)
     Text("Como você gostaria de ser chamado?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     OutlinedTextField(
         value = name,
         onValueChange = onName,
         label = { Text("Seu apelido ou primeiro nome") },
         colors = FieldColors,
+        isError = invalid,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
     )
+    if (invalid) {
+        Text(
+            PersonNamePolicy.FailureMessage,
+            color = Color(0xFFFF6B6B),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
     Text(
         "Usado nas saudações, motivação e mensagens do app.",
         color = Color(0xFF8E989F),
@@ -101,10 +117,21 @@ fun LinkedProSection(
     Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
     Spacer(Modifier.height(8.dp))
     DarkCard {
-        Text(question, color = Color.White, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            YesNo("Não", !enabled) { onEnabled(false) }
-            YesNo("Sim", enabled) { onEnabled(true) }
+        Text(question, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(
+            "Toque para escolher",
+            color = Color(0xFF8E989F),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+        ) {
+            Box(Modifier.weight(1f)) { YesNo("Não", !enabled) { onEnabled(false) } }
+            Box(Modifier.weight(1f)) { YesNo("Sim", enabled) { onEnabled(true) } }
         }
         if (enabled) {
             OutlinedTextField(name, onName, label = { Text("Nome") }, colors = FieldColors, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -115,25 +142,32 @@ fun LinkedProSection(
 }
 
 @Composable
-fun HealthIconSection(healthy: Boolean) {
-    val tone = if (healthy) HealthFitColors.Accent else Color(0xFF8E989F)
+fun HealthIconSection(
+    status: com.healthfit.android.ui.home.WellnessHealthIconStatus,
+    detail: String,
+) {
+    val tone = status.glowColor
     Text("Ícone de Saúde", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
     Spacer(Modifier.height(8.dp))
     DarkCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painter = painterResource(R.drawable.brandheart),
-                contentDescription = null,
-                modifier = Modifier.size(48.dp).clip(CircleShape),
-                contentScale = ContentScale.Fit,
-            )
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(if (healthy) "Ícone saudável" else "Complete sono e água", color = tone, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (healthy) "Parabéns, mantenha o foco em sua saúde" else "Registre o sono e a água de hoje para o ícone ficar verde.",
-                    color = Color(0xFFB7C0C8),
-                    fontSize = 13.sp,
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(tone.copy(alpha = 0.18f)),
                 )
+                Image(
+                    painter = painterResource(R.drawable.brandheart),
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(CircleShape),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(status.title, color = tone, fontWeight = FontWeight.SemiBold)
+                Text(detail, color = Color(0xFFB7C0C8), fontSize = 13.sp)
                 Text("O mesmo registro da tela inicial.", color = Color(0xFF8E989F), fontSize = 12.sp)
             }
         }
@@ -327,15 +361,34 @@ private fun PageColumn(onBack: () -> Unit, content: @Composable () -> Unit) {
 
 @Composable
 private fun YesNo(label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
     Text(
         label,
-        color = if (selected) Color.Black else Color.White,
-        fontWeight = FontWeight.SemiBold,
+        color = if (selected) Color.Black else Color.White.copy(alpha = 0.92f),
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.sp,
+        textAlign = TextAlign.Center,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) HealthFitColors.Accent else Color(0xFF2A3138))
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) {
+                    Brush.horizontalGradient(
+                        listOf(HealthFitColors.Accent, Color(0xFF6CFFB0)),
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF1A2228), Color(0xFF232B32)),
+                    )
+                },
+            )
+            .border(
+                width = if (selected) 0.dp else 1.dp,
+                color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.12f),
+                shape = shape,
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(vertical = 14.dp),
     )
 }
 

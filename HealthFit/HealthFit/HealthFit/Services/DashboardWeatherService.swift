@@ -1,8 +1,9 @@
 import Combine
 import CoreLocation
 import Foundation
+import WeatherKit
 
-/// Clima local do Dashboard (Open-Meteo + GPS / última posição conhecida).
+/// Clima do Dashboard — prioriza WeatherKit (mesma fonte do app Tempo) e cai no Open-Meteo se falhar.
 @MainActor
 final class DashboardWeatherService: NSObject, ObservableObject {
     static let shared = DashboardWeatherService()
@@ -56,6 +57,72 @@ final class DashboardWeatherService: NSObject, ObservableObject {
         defer { isLoading = false }
 
         let (coordinate, provisionalLabel, location) = await resolveCoordinate()
+        let usedNative = await refreshFromWeatherKit(location: location, coordinate: coordinate)
+        if !usedNative {
+            await refreshFromOpenMeteo(
+                coordinate: coordinate,
+                provisionalLabel: provisionalLabel,
+                location: location,
+                force: force
+            )
+        }
+
+        if let city = await reverseGeocodeCity(location: location, coordinate: coordinate) {
+            cityName = city
+            locationLabel = city
+            OpenMeteoWindService.shared.saveLastKnown(coordinate: coordinate, label: city)
+        } else if cityName == nil {
+            if let known = OpenMeteoWindService.shared.lastKnownCoordinate()?.1,
+               !known.contains("°"),
+               !known.lowercased().contains("fallback") {
+                cityName = known
+                locationLabel = known
+            } else {
+                locationLabel = provisionalLabel
+            }
+        }
+
+        lastUpdated = Date()
+        lastFetchAt = lastUpdated
+    }
+
+    /// WeatherKit = dados do ecossistema do app Tempo da Apple.
+    @discardableResult
+    private func refreshFromWeatherKit(
+        location: CLLocation?,
+        coordinate: CLLocationCoordinate2D
+    ) async -> Bool {
+        let loc = location ?? CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        do {
+            let weather = try await WeatherService.shared.weather(for: loc)
+            let current = weather.currentWeather
+            temperatureCelsius = current.temperature.converted(to: .celsius).value
+            condition = Self.mapWeatherKitCondition(current.condition)
+            dayPeriod = Self.dayPeriod(for: .now)
+            OpenMeteoWindService.shared.saveLastKnown(
+                coordinate: coordinate,
+                label: provisionalOrKnownLabel(coordinate: coordinate)
+            )
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func provisionalOrKnownLabel(coordinate: CLLocationCoordinate2D) -> String {
+        if let known = OpenMeteoWindService.shared.lastKnownCoordinate()?.1,
+           !known.contains("°") {
+            return known
+        }
+        return "Sua localidade"
+    }
+
+    private func refreshFromOpenMeteo(
+        coordinate: CLLocationCoordinate2D,
+        provisionalLabel: String,
+        location: CLLocation?,
+        force: Bool
+    ) async {
         let snap = await ClimbingWeatherService.shared.refresh(
             coordinate: coordinate,
             locationLabel: provisionalLabel,
@@ -70,25 +137,25 @@ final class DashboardWeatherService: NSObject, ObservableObject {
         temperatureCelsius = snap.temperatureCelsius
         condition = Self.mapCondition(code: snap.weatherCode, precipitationMm: snap.precipitationMm)
         dayPeriod = Self.dayPeriod(for: .now)
+    }
 
-        if let city = await reverseGeocodeCity(location: location, coordinate: coordinate) {
-            cityName = city
-            locationLabel = city
-            OpenMeteoWindService.shared.saveLastKnown(
-                coordinate: coordinate,
-                label: city
-            )
-        } else if let known = OpenMeteoWindService.shared.lastKnownCoordinate()?.1,
-                  !known.contains("°"),
-                  !known.lowercased().contains("fallback") {
-            cityName = known
-            locationLabel = known
-        } else {
-            locationLabel = provisionalLabel
+    static func mapWeatherKitCondition(_ condition: WeatherCondition) -> Condition {
+        switch condition {
+        case .clear, .hot, .mostlyClear:
+            return .clear
+        case .cloudy, .mostlyCloudy, .partlyCloudy, .foggy, .haze, .smoky, .blowingDust, .breezy, .windy:
+            return .cloudy
+        case .drizzle, .rain, .heavyRain, .sunShowers, .freezingDrizzle, .freezingRain:
+            return .rain
+        case .tropicalStorm, .isolatedThunderstorms, .scatteredThunderstorms, .strongStorms,
+             .thunderstorms, .hail, .hurricane:
+            return .storm
+        case .snow, .heavySnow, .flurries, .sleet, .wintryMix, .blowingSnow, .blizzard,
+             .sunFlurries, .frigid:
+            return .snow
+        @unknown default:
+            return .cloudy
         }
-
-        lastUpdated = Date()
-        lastFetchAt = lastUpdated
     }
 
     static func mapCondition(code: Int?, precipitationMm: Double?) -> Condition {
@@ -117,8 +184,8 @@ final class DashboardWeatherService: NSObject, ObservableObject {
     static func dayPeriod(for date: Date, calendar: Calendar = .current) -> DayPeriod {
         let hour = calendar.component(.hour, from: date)
         switch hour {
-        case 0..<5: return .dawn      // madrugada
-        case 5..<7: return .dawn      // amanhecer
+        case 0..<5: return .dawn
+        case 5..<7: return .dawn
         case 7..<17: return .day
         case 17..<19: return .dusk
         default: return .night

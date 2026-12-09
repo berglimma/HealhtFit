@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +49,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.healthfit.android.HealthFitApp
+import com.healthfit.core.health.HealthConnectGateway
+import kotlinx.coroutines.launch
+import java.time.Instant
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
@@ -112,6 +117,7 @@ fun CardioLiveScreen(
     spotBuddyEnabled: Boolean = false,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val showMap = cardioUsesLiveMap(title, detail)
     val isKitesurf = title.equals("Kitesurf", ignoreCase = true)
     val isTennis = title.equals("Tênis", ignoreCase = true) || title.equals("Tenis", ignoreCase = true)
@@ -208,8 +214,34 @@ fun CardioLiveScreen(
         showMap -> "%.2f km · %s /km".format(distanceKm, paceLabel)
         else -> detail
     }
+    fun finishAndClose() {
+        val endElapsed = elapsed
+        val endKm = distanceKm
+        val endPace = paceLabel
+        val endKcal = kcal
+        if (endElapsed >= 60) {
+            scope.launch {
+                runCatching {
+                    val app = context.applicationContext as? HealthFitApp
+                    val gateway = app?.healthConnectGateway
+                    if (gateway != null) {
+                        val end = Instant.now()
+                        val start = end.minusSeconds(endElapsed.toLong().coerceAtLeast(1))
+                        gateway.writeWorkoutSession(
+                            title = title,
+                            start = start,
+                            end = end,
+                            energyKcal = endKcal.toDouble(),
+                            exerciseType = HealthConnectGateway.exerciseTypeForTitle(title),
+                        )
+                    }
+                }
+            }
+        }
+        onClose(endElapsed, endKm, endPace)
+    }
     val stopFromWatch by rememberUpdatedState {
-        onClose(elapsed, distanceKm, paceLabel)
+        finishAndClose()
     }
     LaunchedEffect(Unit) {
         PhoneWorkoutSync.remoteActions.collect { action ->
@@ -254,14 +286,14 @@ fun CardioLiveScreen(
                 "Minimizar",
                 color = HealthFitColors.Accent,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { onClose(elapsed, distanceKm, paceLabel) },
+                modifier = Modifier.clickable { finishAndClose() },
             )
             Spacer(Modifier.weight(1f))
             Text(
                 "Encerrar",
                 color = Color(0xFFE85D4C),
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { onClose(elapsed, distanceKm, paceLabel) },
+                modifier = Modifier.clickable { finishAndClose() },
             )
         }
         Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))

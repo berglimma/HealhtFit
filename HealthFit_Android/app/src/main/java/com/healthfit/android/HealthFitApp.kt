@@ -39,5 +39,6 @@ class HealthFitApp : Application() {
         // Device may still be CE-locked at process start — never crash the app here.
         runCatching { AssistantNotifications.rescheduleFromStorage(this) }
         runCatching { PhoneWorkoutSync.start(this) }
+        runCatching { HolidayLauncherIcon.sync(this) }
     }
 }

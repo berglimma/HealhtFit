@@ -204,6 +204,7 @@ final class RunTrackingService: NSObject, ObservableObject {
         // Não pedir Always de novo no resume — só liga o stream (evita jank/freeze no simulador).
         if !isPaused {
             applyActiveTrackingAccuracy()
+            requestPreciseLocationIfNeeded()
         }
         #if targetEnvironment(simulator)
         // Simulador: one-shot `requestLocation` no resume costuma travar a UI.
@@ -270,10 +271,22 @@ final class RunTrackingService: NSObject, ObservableObject {
         }
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.showsBackgroundLocationIndicator = true
+        requestPreciseLocationIfNeeded()
         locationManager.startUpdatingLocation()
         // Só força one-shot quando o stream pode estar frio (evita rajada duplicada no unlock).
         if forceImmediateFix {
             locationManager.requestLocation()
+        }
+    }
+
+    /// iPhone Air / iOS 14+: Localização aproximada faz o GPS reportar 500–3000 m e o filtro
+    /// antigo descartava a corrida inteira (ex.: 30 min → 0,02 km no card).
+    private func requestPreciseLocationIfNeeded() {
+        guard locationManager.accuracyAuthorization == .reducedAccuracy else { return }
+        locationManager.requestTemporaryFullAccuracyAuthorization(
+            withPurposeKey: "FitnessTrackingPrecise"
+        ) { _ in
+            // Sem ação extra: o próximo `didUpdateLocations` já vem com precisão total se o usuário aceitar.
         }
     }
 
@@ -616,21 +629,26 @@ final class RunTrackingService: NSObject, ObservableObject {
         hasAcceptedLocation: Bool,
         elapsedSinceStart: TimeInterval
     ) -> CLLocationAccuracy {
+        // Sem Precise Location o iOS entrega ~500–3000 m — sem abrir o gate a corrida zera no card.
+        let starvedForFix = !hasAcceptedLocation && elapsedSinceStart >= 40
+        if starvedForFix {
+            return 2_500
+        }
         if prefersWatchGPS {
             return hasAcceptedLocation ? 85 : 150
         }
         if !hasAcceptedLocation {
-            return 120
+            return 220
         }
         switch modality {
         case .tennis:
-            return elapsedSinceStart < 90 ? 85 : 70
+            return elapsedSinceStart < 90 ? 100 : 85
         case .cycling, .kitesurfing, .surfing, .rowing:
             // Outdoor rápido: aceita precisão urbana típica o tempo todo.
-            return elapsedSinceStart < 120 ? 90 : 75
+            return elapsedSinceStart < 120 ? 140 : 110
         case .running, .walking:
             // Antes: 45 m após 90s → celular no bolso perdia quase toda a rota.
-            return elapsedSinceStart < 120 ? 90 : 70
+            return elapsedSinceStart < 120 ? 160 : 120
         }
     }
 

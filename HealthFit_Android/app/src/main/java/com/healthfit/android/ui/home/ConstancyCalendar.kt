@@ -344,6 +344,9 @@ private fun MonthGrid(
                             val selected = key == selectedDay
                             DayCell(
                                 dayNumber = key.takeLast(2).toIntOrNull() ?: 1,
+                                santaHat = HolidayTheme.isChristmasDay(
+                                    java.time.LocalDate.of(year, month + 1, key.takeLast(2).toIntOrNull() ?: 1),
+                                ),
                                 trained = trained,
                                 rest = rest,
                                 photoPath = photo,
@@ -362,6 +365,7 @@ private fun MonthGrid(
 @Composable
 private fun DayCell(
     dayNumber: Int,
+    santaHat: Boolean = false,
     trained: Boolean,
     rest: Boolean,
     photoPath: String?,
@@ -408,6 +412,13 @@ private fun DayCell(
                 modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+        }
+        if (santaHat) {
+            Text(
+                "🎅",
+                fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp),
+            )
         }
         Text(
             "$dayNumber",

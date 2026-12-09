@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         )
         // Reagenda lembretes ao abrir qualquer tela — não depende do IAssistente.
         runCatching { com.healthfit.android.ui.assistant.AssistantNotifications.rescheduleFromStorage(this) }
+        runCatching { HolidayLauncherIcon.sync(this) }
         val app = application as HealthFitApp
         setContent {
             HealthFitTheme(darkTheme = true) {

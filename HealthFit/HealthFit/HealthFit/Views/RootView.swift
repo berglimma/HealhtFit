@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Sobrevive a remount do `RootView` (comum no iPad após background / Stage Manager).
 /// Sem isso, `@State didCompleteWelcomeForSession` volta a `false` e a UI trava em "Carregando…".
-private enum WelcomeSessionGate {
+enum WelcomeSessionGate {
     static var didCompleteWelcomeThisLaunch = false
     /// Firebase às vezes emite nil→user no resume; evita reiniciar welcome (tela preta/verde).
     static var lastAuthenticatedUserId: String?
@@ -94,7 +94,9 @@ struct RootView: View {
                 }
 
             // Overlay no ZStack — `fullScreenCover` no iPad fica preto após background/Stage Manager.
-            if showWelcomeMotivation, let context = welcomeContext {
+            // Nunca no iPad (caminho `ipadRootContent`).
+            if showWelcomeMotivation, let context = welcomeContext,
+               UIDevice.current.userInterfaceIdiom != .pad {
                 WelcomeMotivationView(context: context) {
                     finishWelcomeFlow()
                 }
@@ -103,13 +105,51 @@ struct RootView: View {
         }
     }
 
+    /// Boot mínimo do iPad: Login ou MainTab, sem gates de welcome.
+    @ViewBuilder
+    private var ipadRootContent: some View {
+        if authService.isAuthenticated {
+            MainTabView()
+                .task {
+                    unlockIPadMainTabImmediately()
+                    await runPostLoginStartupPipeline()
+                }
+                .sheet(isPresented: $wellnessService.showSleepCheckIn) {
+                    DailyWellnessCheckInView()
+                        .environmentObject(authService)
+                        .environmentObject(wellnessService)
+                        .environmentObject(healthKitManager)
+                }
+        } else if authService.isRestoringSession {
+            ProgressView("Carregando…")
+                .tint(AppTheme.accent)
+                .foregroundStyle(AppTheme.textPrimary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task {
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    if authService.isAuthenticated {
+                        unlockIPadMainTabImmediately()
+                    } else if authService.isRestoringSession {
+                        authService.isRestoringSession = false
+                    }
+                }
+        } else {
+            LoginView()
+        }
+    }
+
     var body: some View {
         ZStack {
+            AppTheme.background.ignoresSafeArea()
+
             Group {
-                // MainTab antes de isRestoringSession quando o welcome já liberou.
-                // Blip Firebase nil→user é absorvido no AuthService (debounce) — isAuthenticated
-                // permanece true e a UI não cai no loading preto.
-                if shouldShowMainTab, authService.isAuthenticated {
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    // iPad: caminho mínimo — sem welcome/Natal/loading gate (eram tela preta).
+                    ipadRootContent
+                } else if shouldShowMainTab, authService.isAuthenticated {
+                    // MainTab antes de isRestoringSession quando o welcome já liberou.
+                    // Blip Firebase nil→user é absorvido no AuthService (debounce) — isAuthenticated
+                    // permanece true e a UI não cai no loading preto.
                     mainTabRoot
                 } else if authService.isRestoringSession {
                     loadingScreen(message: "Carregando...")
@@ -131,29 +171,22 @@ struct RootView: View {
                     // Não completa o welcome cedo — o failsafe de 800ms/1.5s pulava
                     // “Bora treinar…” e a passagem dos ícones.
                     loadingScreen(message: "Carregando...")
-                        .onAppear {
+                    .onAppear {
                             presentWelcome(preserveMainTab: false)
                             scheduleWelcomeFailsafe(delayNanoseconds: 8_000_000_000)
                         }
                 }
             }
 
-            if showChristmasGreeting {
+            // iPad: Natal desligado (overlay preto). No iPhone o vídeo de Boas Festas segue.
+            if showChristmasGreeting, UIDevice.current.userInterfaceIdiom != .pad {
                 ChristmasGreetingVideoView {
-                    // Suave só na saída → dashboard (entrada do vídeo é instantânea).
-                    withAnimation(.easeInOut(duration: 0.85)) {
-                        showChristmasGreeting = false
-                    }
+                    showChristmasGreeting = false
                 }
                 .zIndex(100)
-                .transition(
-                    .asymmetric(
-                        insertion: .identity,
-                        removal: .opacity
-                    )
-                )
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.locale, languageStore.locale)
         // Sem animation no valor `showChristmasGreeting` na entrada — evitava fade
         // que deixava o dashboard vazando sob o loading→vídeo.
@@ -162,7 +195,9 @@ struct RootView: View {
         .onAppear {
             // Remount após background (iPad): restaura o gate — NÃO reinicia cold start.
             restoreMainTabIfWelcomeAlreadyCompleted()
-            if !shouldShowMainTab {
+            if UIDevice.current.userInterfaceIdiom == .pad, authService.isAuthenticated {
+                unlockIPadMainTabImmediately()
+            } else if !shouldShowMainTab {
                 prepareWelcomeIfAuthenticated(trigger: .coldStart)
             }
             // Icon sync is cheap but not needed before first paint.
@@ -179,6 +214,31 @@ struct RootView: View {
             showChristmasGreeting = false
             shouldPlayChristmasAfterWelcome = false
         }
+        .onReceive(NotificationCenter.default.publisher(for: .healthFitIPadResumePaint)) { _ in
+            // iPad: ao voltar de outro app, fecha overlays pretos e garante MainTab.
+            guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+            restoreMainTabIfWelcomeAlreadyCompleted()
+            if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
+                didCompleteWelcomeForSession = true
+                showWelcomeMotivation = false
+                welcomeContext = nil
+                showChristmasGreeting = false
+            }
+            StageManagerSupport.repairForegroundWindow()
+        }
+        .task {
+            // Watchdog iPad curto: se algo ainda cobrir o MainTab, libera na hora.
+            guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+            for delay in [1.0, 2.5, 5.0] {
+                try? await Task.sleep(for: .seconds(delay))
+                guard authService.isAuthenticated else { continue }
+                if showChristmasGreeting || showWelcomeMotivation || !shouldShowMainTab {
+                    unlockIPadMainTabImmediately()
+                } else {
+                    StageManagerSupport.repairForegroundWindow()
+                }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
@@ -187,13 +247,17 @@ struct RootView: View {
                 if authService.isAuthenticated {
                     // iPad remount: @State zera, mas o processo ainda está vivo — restaura o MainTab.
                     restoreMainTabIfWelcomeAlreadyCompleted()
-                    let returningFromBackground = didEnterBackground || WelcomeSessionGate.didEnterBackground
+                    // soft = app switcher/inactive no iPad; hard = .background real.
+                    let hardResume = didEnterBackground
+                    let softResume = WelcomeSessionGate.didEnterBackground
+                    let returningFromBackground = hardResume || softResume
+                    if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
+                        didCompleteWelcomeForSession = true
+                    }
                     if returningFromBackground {
-                        // Volta do 2º plano: limpa loading/Natal antes de limpar as flags.
+                        // Volta do 2º plano / app switcher: limpa loading/Natal (tela preta no iPad).
                         prepareWelcomeIfAuthenticated(trigger: .returnFromBackground)
-                        // Nunca fica em loading escuro após background se o welcome já liberou.
                         if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
-                            didCompleteWelcomeForSession = true
                             showWelcomeMotivation = false
                             welcomeContext = nil
                             showChristmasGreeting = false
@@ -206,8 +270,9 @@ struct RootView: View {
                     }
                     didEnterBackground = false
                     WelcomeSessionGate.didEnterBackground = false
-                    if returningFromBackground {
-                        // Só após background real: catch-up + pipeline (evita lag no Control Center / Stage Manager).
+                    StageManagerSupport.repairForegroundWindow()
+                    if hardResume {
+                        // Só após background real: catch-up + pipeline (evita lag no Control Center).
                         runLightweightForegroundCatchUp()
                         scheduleForegroundRefreshPipeline()
                     } else if workoutStore.activeSession != nil || timerService.isRunning {
@@ -220,6 +285,8 @@ struct RootView: View {
             case .background:
                 didEnterBackground = true
                 WelcomeSessionGate.didEnterBackground = true
+                // Não deixe o vídeo de Natal (Color.black) vivo sob o snapshot/resume do iPad.
+                showChristmasGreeting = false
                 KeyboardDismiss.hide()
                 workoutStore.handleAppEnteredBackground()
                 timerService.handleAppEnteredBackground()
@@ -228,13 +295,25 @@ struct RootView: View {
                 authService.flushProfileToCloudIfNeeded()
                 AppIconInactivityService.shared.handleAppEnteredBackground()
             case .inactive:
-                break
+                // App switcher no iPad frequentemente NÃO emite .background.
+                // Só após o MainTab já ter liberado — senão o welcome/Natal do cold start
+                // morre no primeiro inactive (Control Center / gesto).
+                if UIDevice.current.userInterfaceIdiom == .pad,
+                   WelcomeSessionGate.didCompleteWelcomeThisLaunch {
+                    WelcomeSessionGate.didEnterBackground = true
+                }
             default:
                 break
             }
         }
         .onChange(of: authService.isAuthenticated) { _, isAuthenticated in
             if isAuthenticated {
+                // iPad: nunca reinicia welcome gate (isso apagava o MainTab após o unlock).
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    unlockIPadMainTabImmediately()
+                    wellnessService.configure(for: authService.currentUser)
+                    return
+                }
                 // Blip Firebase (nil→user) ou remount iPad: restaura MainTab, não o welcome.
                 if WelcomeSessionGate.shouldResumeSameSession(userId: authService.currentUser?.id) {
                     WelcomeSessionGate.didCompleteWelcomeThisLaunch = true
@@ -619,23 +698,32 @@ struct RootView: View {
 
         switch trigger {
         case .login:
+            wellnessService.configure(for: authService.currentUser)
+            // iPad: overlays de welcome/Natal (Color.black) travam a UI — vai direto ao MainTab.
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                unlockIPadMainTabImmediately()
+                return
+            }
             WelcomeSessionGate.didCompleteWelcomeThisLaunch = false
             didCompleteWelcomeForSession = false
             shouldPlayChristmasAfterWelcome = true
-            // Carrega sono/água local antes do glow verde/amarelo/vermelho.
-            wellnessService.configure(for: authService.currentUser)
             presentWelcome(preserveMainTab: false)
         case .coldStart:
             // Remount do RootView no iPad NÃO deve reiniciar o welcome.
             if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
                 didCompleteWelcomeForSession = true
                 showWelcomeMotivation = false
+                showChristmasGreeting = false
                 shouldPlayChristmasAfterWelcome = false
+                return
+            }
+            wellnessService.configure(for: authService.currentUser)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                unlockIPadMainTabImmediately()
                 return
             }
             didCompleteWelcomeForSession = false
             shouldPlayChristmasAfterWelcome = true
-            wellnessService.configure(for: authService.currentUser)
             presentWelcome(preserveMainTab: false)
         case .returnFromBackground:
             // App já estava aberto em segundo plano: sem loading e sem vídeo de Natal.
@@ -653,22 +741,49 @@ struct RootView: View {
         finishWelcomeFlow()
     }
 
-    /// Fecha “Bora treinar…” / loading e, na temporada, abre o vídeo de Boas Festas
-    /// (só no fluxo de abertura / login — nunca ao voltar do background).
-    private func finishWelcomeFlow() {
+    /// iPad: libera o dashboard sem welcome/Natal (evita tela preta permanente).
+    private func unlockIPadMainTabImmediately() {
+        shouldPlayChristmasAfterWelcome = false
+        showWelcomeMotivation = false
+        welcomeContext = nil
+        showChristmasGreeting = false
+        didCompleteWelcomeForSession = true
         WelcomeSessionGate.didCompleteWelcomeThisLaunch = true
         WelcomeSessionGate.rememberAuthenticatedUser(authService.currentUser?.id)
         WelcomeSessionGate.lastAuthInterruptAt = nil
+        // Não chamar AppTourStore.skip() aqui — o botão Tour do iPad usava replay()
+        // e o unlock do resume fechava o overlay na hora.
+        // Resumo/treino fullscreen órfão também cobre o iPad de preto.
+        if workoutStore.pendingSummarySession != nil {
+            workoutStore.clearPendingSummary()
+        }
+        if workoutStore.activeSession != nil {
+            workoutStore.isActiveWorkoutMinimized = true
+        }
+    }
+
+    /// Fecha “Bora treinar…” / loading e, na temporada, abre o vídeo de Boas Festas
+    /// (só no fluxo de abertura / login — nunca ao voltar do background).
+    private func finishWelcomeFlow() {
+        WelcomeSessionGate.rememberAuthenticatedUser(authService.currentUser?.id)
+        WelcomeSessionGate.lastAuthInterruptAt = nil
+        // iPad: o vídeo de Natal (Color.black + AVPlayerLayer) fica preso ao trocar de app
+        // e cobre o MainTab — Charts/UI rodam por baixo, mas a tela fica preta.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            unlockIPadMainTabImmediately()
+            return
+        }
         let playChristmas = shouldPlayChristmasAfterWelcome
             && HolidayTheme.shouldPresentGreetingVideo()
         shouldPlayChristmasAfterWelcome = false
-        // Vídeo primeiro (opaco, sem fade-in) — depois libera o MainTab por baixo.
-        if playChristmas {
-            showChristmasGreeting = true
-        }
         showWelcomeMotivation = false
         welcomeContext = nil
         didCompleteWelcomeForSession = true
+        showChristmasGreeting = false
+        if playChristmas {
+            showChristmasGreeting = true
+        }
+        WelcomeSessionGate.didCompleteWelcomeThisLaunch = true
     }
 
     private func presentWelcome(preserveMainTab: Bool) {

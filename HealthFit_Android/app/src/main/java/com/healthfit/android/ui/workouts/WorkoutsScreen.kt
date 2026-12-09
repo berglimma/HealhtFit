@@ -67,6 +67,7 @@ private sealed interface WorkoutDest {
         val isStudyFocus: Boolean = false,
         val studyMinutes: Int = 0,
         val studyPriorities: List<StudyPriorityItem> = emptyList(),
+        val studyPrompts: List<String> = emptyList(),
     ) : WorkoutDest
     data class Finished(val session: com.healthfit.android.ui.home.FinishedWorkout) : WorkoutDest
 }
@@ -295,6 +296,7 @@ fun WorkoutsScreen(userId: String? = null) {
                         isStudyFocus = true,
                         studyMinutes = minutes,
                         studyPriorities = card.priorities,
+                        studyPrompts = card.sessionPrompts(StudyFocusBasePrompts),
                     )
                 },
             )
@@ -332,6 +334,7 @@ fun WorkoutsScreen(userId: String? = null) {
                     cardName = studyTitle,
                     minutes = current.studyMinutes.coerceAtLeast(1),
                     priorities = current.studyPriorities,
+                    prompts = current.studyPrompts,
                     onClose = { elapsed ->
                         runCatching {
                             com.healthfit.android.ui.assistant.AssistantNotifications.cancelStudyFocusReminders(context)

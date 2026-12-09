@@ -656,15 +656,20 @@ struct ProfileView: View {
 
     @ViewBuilder
     private func displayNameSection(for user: UserProfile) -> some View {
-        Section("Como você gostaria de ser chamado?") {
+        let trimmedDisplay = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let invalidDisplayName = !trimmedDisplay.isEmpty && !UserProfile.isValidPersonName(trimmedDisplay)
+        return Section("Como você gostaria de ser chamado?") {
             TextField("Seu apelido ou primeiro nome", text: $displayName)
                 .textContentType(.nickname)
                 .onChange(of: displayName) { _, _ in
                     saveDisplayName()
                 }
 
-            if !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               displayName.trimmingCharacters(in: .whitespacesAndNewlines) != user.name {
+            if invalidDisplayName {
+                Text(UserProfile.personNameFailureMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            } else if !trimmedDisplay.isEmpty, trimmedDisplay != user.name {
                 Text("Nome completo: \(user.name)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1335,6 +1340,12 @@ struct ProfileView: View {
         Section("Sobre") {
             LabeledContent("App", value: "HealthFit")
             LabeledContent("Versão", value: AppInfo.appVersion)
+            Button {
+                AppTourStore.shared.replay()
+            } label: {
+                Label("Tour do app", systemImage: "sparkles")
+            }
+            .accessibilityHint("Mostra de novo o guia das abas")
         }
     }
 
@@ -1374,6 +1385,8 @@ struct ProfileView: View {
         guard var user = authService.currentUser else { return }
         let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard user.displayName != trimmed else { return }
+        // Apelido opcional: vazio ok; se preenchido, tem que ser nome válido (não "57Ctdk").
+        if !trimmed.isEmpty, !UserProfile.isValidPersonName(trimmed) { return }
         user.displayName = trimmed
         authService.updateProfile(user)
     }

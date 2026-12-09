@@ -18,12 +18,18 @@ struct RegisterView: View {
     @State private var acceptedTerms = false
     
     private var isValid: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        UserProfile.isValidPersonName(name)
             && email.contains("@")
             && PasswordPolicy.isValid(password)
             && password == confirmPassword
             && UserProfile.isValidDateOfBirth(dateOfBirth)
             && acceptedTerms
+    }
+
+    private var nameValidationHint: String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !UserProfile.isValidPersonName(trimmed) else { return nil }
+        return UserProfile.personNameFailureMessage
     }
 
     private var dateOfBirthRange: ClosedRange<Date> {
@@ -66,7 +72,15 @@ struct RegisterView: View {
                                 .foregroundStyle(Color.black.opacity(0.6))
                         )
                         .textFieldStyle(HealthFitTextFieldStyle())
-                        
+                        .textContentType(.name)
+                        .autocorrectionDisabled(false)
+
+                        if let nameValidationHint {
+                            Text(nameValidationHint)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         
                         TextField(
                             "",

@@ -292,6 +292,11 @@ enum RunTrackingMath {
         // GPS crédulo: usa o maior entre odômetro e polyline já resolvido pelo caller.
         if stepsKm <= 0.05 { return gps }
 
+        // Sem GPS útil mas com passos: card/resumo não podem ficar em "—" (comum no bolso / iPhone Air).
+        if gps < 0.05, stepsKm >= 0.08 {
+            return stepsKm
+        }
+
         // Se o GPS acompanhou os passos (±40%), mantém GPS.
         if gps >= stepsKm * 0.6 { return max(gps, stepsKm * 0.85) }
 

@@ -125,6 +125,9 @@ final class HealthFitAppDelegate: NSObject, UIApplicationDelegate {
     func applicationDidBecomeActive(_ application: UIApplication) {
         Task { @MainActor in
             StageManagerSupport.repairForegroundWindow()
+            // Segundo passe — no iPad a key window às vezes só existe após o ciclo ativo.
+            try? await Task.sleep(for: .milliseconds(200))
+            StageManagerSupport.repairForegroundWindow()
         }
     }
 

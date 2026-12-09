@@ -1,5 +1,6 @@
 package com.healthfit.core.auth
 
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.healthfit.core.model.UserProfile
@@ -13,6 +14,8 @@ interface AuthRepository {
     suspend fun signInWithEmail(email: String, password: String): Result<UserProfile>
     suspend fun signUpWithEmail(email: String, password: String): Result<UserProfile>
     fun signOut()
+    /** True when the account uses email/password (needs password to delete). */
+    fun requiresPasswordForDeletion(): Boolean = true
 }
 
 class FirebaseAuthRepository(
@@ -37,6 +40,11 @@ class FirebaseAuthRepository(
 
     override fun signOut() {
         auth.signOut()
+    }
+
+    override fun requiresPasswordForDeletion(): Boolean {
+        val providers = auth.currentUser?.providerData?.map { it.providerId }.orEmpty()
+        return providers.contains(EmailAuthProvider.PROVIDER_ID) || providers.isEmpty()
     }
 }
 

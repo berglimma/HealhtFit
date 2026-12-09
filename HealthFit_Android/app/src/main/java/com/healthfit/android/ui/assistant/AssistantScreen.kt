@@ -117,6 +117,11 @@ fun AssistantScreen(
             ChatLine(false, AssistantEngine.welcome(name, wellness, athlete, profile, hasWorkoutAlert)),
         )
     }
+    LaunchedEffect(Unit) {
+        AssistantHolidayGreeting.consumePending(context)?.let { text ->
+            messages += ChatLine(false, text)
+        }
+    }
     var draft by remember { mutableStateOf("") }
     var isTyping by remember { mutableStateOf(false) }
     var replyJob by remember { mutableStateOf<Job?>(null) }

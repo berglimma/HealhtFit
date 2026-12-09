@@ -1,19 +1,17 @@
-HealthFit 1.0.32 (54)
+HealthFit 1.0.35 (57)
 
 What's new in this binary:
-- Critical fix: outdoor run/walk no longer crashes (infinite recursion in live distance/steps → black screen / SIGSEGV)
-- Active cardio host remount on resume; outdoor GPS session kept when backgrounded
-- Map deferred until after first paint; outdoor restore opens minimized (banner) to avoid cold-start Map stall
-- GPS urban accuracy + pedometer distance reconcile
-- Workout-of-the-day suggestion starts the correct workout
-- CrossFit / Hyrox WOD timer + Apple Watch sync (unchanged from prior)
+- iPad: fixed black screen by replacing system TabView shell; Tour works again
+- Person-name validation on register/profile (rejects codes like 57Ctdk)
+- Christmas Cardio Challenge (Dec 6–25): 1 cardio day × 20 days; Dashboard card + rules
+- On completion, assigns a 30-day Completo courtesy voucher for Subscriptions redeem
+- Prior stability: workout summary / flyover / cardio GPS improvements
 
-How to verify the crash fix:
+How to verify:
 1. Sign in with the demo account
-2. Workouts → Cardio → Caminhada or Corrida → Start
-3. Confirm the live timer/map opens (no black screen)
-4. Leave the app (home) and return — session should reopen or show the minimized banner; tap Continuar if minimized
-5. End the session normally
+2. Open Dashboard — Christmas Cardio Challenge card should appear (Dec 6–25, 2026)
+3. Tap Tour (sparkles) — progressive tab tour should open
+4. (Optional) Try an invalid nickname like 57Ctdk in Profile — should be rejected
 
 Demo login: healthfit.appreview@gmail.com
 Password: HealthFitReview2026!

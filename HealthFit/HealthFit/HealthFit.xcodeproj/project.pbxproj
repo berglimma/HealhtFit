@@ -67,6 +67,8 @@
 		B1000059 /* HealthChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000061 /* HealthChatView.swift */; };
 		B1000060 /* WelcomeMotivationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000062 /* WelcomeMotivationService.swift */; };
 		B1000061 /* WelcomeMotivationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000063 /* WelcomeMotivationView.swift */; };
+		B1000ATR1 /* AppTourStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000ATR1 /* AppTourStore.swift */; };
+		B1000ATR2 /* AppTourOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000ATR2 /* AppTourOverlayView.swift */; };
 		B1000062 /* MarathonReportBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000064 /* MarathonReportBuilder.swift */; };
 		B1000070 /* FirebaseBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000070 /* FirebaseBootstrap.swift */; };
 		B1000071 /* AuthErrorMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000071 /* AuthErrorMapper.swift */; };
@@ -99,6 +101,7 @@
 		B1000098 /* corpo_inteiro.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = F1000098 /* corpo_inteiro.mp4 */; };
 		B1000X81 /* HealthFitChristmasGreeting.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = F1000X81 /* HealthFitChristmasGreeting.mp4 */; };
 		B1000X82 /* ChristmasGreetingVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000X82 /* ChristmasGreetingVideoView.swift */; };
+		B1000X83 /* ChristmasCardioChallenge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000X83 /* ChristmasCardioChallenge.swift */; };
 		B1000099 /* DailyMorningCheckInEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000099 /* DailyMorningCheckInEngine.swift */; };
 		B1000100 /* DailyMorningCheckInService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000100 /* DailyMorningCheckInService.swift */; };
 		B1000101 /* ExerciseGifCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000101 /* ExerciseGifCatalog.swift */; };
@@ -526,6 +529,8 @@
 		F1000061 /* HealthChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthChatView.swift; sourceTree = "<group>"; };
 		F1000062 /* WelcomeMotivationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeMotivationService.swift; sourceTree = "<group>"; };
 		F1000063 /* WelcomeMotivationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeMotivationView.swift; sourceTree = "<group>"; };
+		F1000ATR1 /* AppTourStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTourStore.swift; sourceTree = "<group>"; };
+		F1000ATR2 /* AppTourOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTourOverlayView.swift; sourceTree = "<group>"; };
 		F1000064 /* MarathonReportBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarathonReportBuilder.swift; sourceTree = "<group>"; };
 		F1000070 /* FirebaseBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseBootstrap.swift; sourceTree = "<group>"; };
 		F1000071 /* AuthErrorMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthErrorMapper.swift; sourceTree = "<group>"; };
@@ -553,6 +558,7 @@
 		F1000098 /* corpo_inteiro.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = corpo_inteiro.mp4; sourceTree = "<group>"; };
 		F1000X81 /* HealthFitChristmasGreeting.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = HealthFitChristmasGreeting.mp4; sourceTree = "<group>"; };
 		F1000X82 /* ChristmasGreetingVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChristmasGreetingVideoView.swift; sourceTree = "<group>"; };
+		F1000X83 /* ChristmasCardioChallenge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChristmasCardioChallenge.swift; sourceTree = "<group>"; };
 		F1000099 /* DailyMorningCheckInEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyMorningCheckInEngine.swift; sourceTree = "<group>"; };
 		F1000100 /* DailyMorningCheckInService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyMorningCheckInService.swift; sourceTree = "<group>"; };
 		F1000101 /* ExerciseGifCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseGifCatalog.swift; sourceTree = "<group>"; };
@@ -1104,6 +1110,7 @@
 				F1000710 /* AssistantTideAlertEngine.swift */,
 				F1000991 /* AssistantBirthdayCongratsEngine.swift */,
 				F1000H91 /* AssistantHolidayGreetingEngine.swift */,
+				F1000X83 /* ChristmasCardioChallenge.swift */,
 				F1000601 /* SubscriptionService.swift */,
 				F1000048 /* WeeklyReportService.swift */,
 				F1000330 /* WorkoutShareCardStore.swift */,
@@ -1142,6 +1149,7 @@
 				F1000951 /* PhysicalAssessmentPDFBuilder.swift */,
 				F1000324 /* BodyEvolutionService.swift */,
 				F1000062 /* WelcomeMotivationService.swift */,
+				F1000ATR1 /* AppTourStore.swift */,
 				F1000978 /* AppUpdateService.swift */,
 				F1000064 /* MarathonReportBuilder.swift */,
 				F1000083 /* ExerciseVideoRepository.swift */,
@@ -1299,6 +1307,7 @@
 				F1000058 /* PulsingHeartIconView.swift */,
 				F1000203 /* KeyboardDismiss.swift */,
 				F1000063 /* WelcomeMotivationView.swift */,
+				F1000ATR2 /* AppTourOverlayView.swift */,
 				F1000X82 /* ChristmasGreetingVideoView.swift */,
 				F1000979 /* ForceAppUpdateView.swift */,
 				F1000118 /* LegalLinksView.swift */,
@@ -1982,9 +1991,12 @@
 				B1000058 /* HealthAssistantService.swift in Sources */,
 				B1000059 /* HealthChatView.swift in Sources */,
 				B1000060 /* WelcomeMotivationService.swift in Sources */,
+				B1000ATR1 /* AppTourStore.swift in Sources */,
 				B1000978 /* AppUpdateService.swift in Sources */,
 				B1000061 /* WelcomeMotivationView.swift in Sources */,
+				B1000ATR2 /* AppTourOverlayView.swift in Sources */,
 				B1000X82 /* ChristmasGreetingVideoView.swift in Sources */,
+				B1000X83 /* ChristmasCardioChallenge.swift in Sources */,
 				B1000979 /* ForceAppUpdateView.swift in Sources */,
 				B1000P01 /* PulseExperimentalModels.swift in Sources */,
 				B1000P02 /* PulseLocalStore.swift in Sources */,
@@ -2370,7 +2382,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = HealthFit/HealthFitDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -2403,7 +2415,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -2422,7 +2434,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = HealthFit/HealthFit.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -2455,7 +2467,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -2474,7 +2486,7 @@
 				CODE_SIGN_ENTITLEMENTS = HealthFitWatch/HealthFitWatch.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
@@ -2491,7 +2503,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app.watchkitapp;
 				PRODUCT_NAME = HealthFitWatch;
 				SDKROOT = watchos;
@@ -2515,7 +2527,7 @@
 				CODE_SIGN_ENTITLEMENTS = HealthFitWatch/HealthFitWatch.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				ENABLE_DEBUG_DYLIB = NO;
 				ENABLE_PREVIEWS = NO;
@@ -2532,7 +2544,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app.watchkitapp;
 				PRODUCT_NAME = HealthFitWatch;
 				SDKROOT = watchos;
@@ -2554,7 +2566,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = HealthFitWidgets/HealthFitWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = HealthFitWidgets/Info.plist;
@@ -2566,7 +2578,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -2583,7 +2595,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = HealthFitWidgets/HealthFitWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = HealthFitWidgets/Info.plist;
@@ -2595,7 +2607,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -2613,7 +2625,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -2622,7 +2634,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -2639,7 +2651,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -2648,7 +2660,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -2664,7 +2676,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -2673,7 +2685,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -2689,7 +2701,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 56;
+				CURRENT_PROJECT_VERSION = 57;
 				DEVELOPMENT_TEAM = A56XUZKJFJ;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -2698,7 +2710,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.34;
+				MARKETING_VERSION = 1.0.35;
 				PRODUCT_BUNDLE_IDENTIFIER = luan.com.healthfit.app.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;

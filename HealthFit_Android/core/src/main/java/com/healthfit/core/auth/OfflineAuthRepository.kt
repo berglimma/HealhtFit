@@ -35,4 +35,6 @@ class OfflineAuthRepository : AuthRepository {
     override fun signOut() {
         user.value = null
     }
+
+    override fun requiresPasswordForDeletion(): Boolean = false
 }

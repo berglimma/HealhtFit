@@ -4,18 +4,23 @@
 
 ## Status
 
+Verificado na Connect (grupo **HealthFit Plans**): os **8** produtos estão **Aprovado**.
+“Adicionar para revisão” no grupo fica desabilitado — nada pendente de screenshot/envio.
+
 | Produto | Preço BR | pt-BR | Disponibilidade | Screenshot review | Para revisão |
 |---------|----------|-------|-----------------|-------------------|--------------|
-| Fit Anual | OK | OK | OK (todos) | falta | falta |
-| Fit Mensal | OK | OK | OK (todos) | falta | falta |
-| Básico Mensal | OK | OK | OK (todos) | falta | falta |
-| Básico Anual | OK | OK | OK (todos) | falta | falta |
-| Completo Mensal | OK | OK | OK (todos) | falta | falta |
-| Completo Anual | OK | OK | OK (todos) | falta | falta |
-| IA Plus Mensal | OK | OK | OK (todos) | falta | falta |
-| IA Plus Anual | OK | OK | OK (todos) | falta | falta |
+| Fit Anual | OK | OK | OK (todos) | OK | Aprovado |
+| Fit Mensal | OK | OK | OK (todos) | OK | Aprovado |
+| Básico Mensal | OK | OK | OK (todos) | OK | Aprovado |
+| Básico Anual | OK | OK | OK (todos) | OK | Aprovado |
+| Completo Mensal | OK | OK | OK (todos) | OK | Aprovado |
+| Completo Anual | OK | OK | OK (todos) | OK | Aprovado |
+| IA Plus Mensal | OK | OK | OK (todos) | OK | Aprovado |
+| IA Plus Anual | OK | OK | OK (todos) | OK | Aprovado |
 
-**Screenshot (todos):** `HealthFit/AppStore/screenshots/pt-BR/iphone-6.7/02_treinos.png`
+**Screenshot de referência (repo):** `HealthFit/AppStore/screenshots/pt-BR/iphone-6.7/02_treinos.png`
+
+> Não alterar assinaturas enquanto a versão do app estiver em revisão, salvo correção urgente.
 
 Base: `https://appstoreconnect.apple.com/apps/6798621208/distribution/subscriptions/{ID}`
 

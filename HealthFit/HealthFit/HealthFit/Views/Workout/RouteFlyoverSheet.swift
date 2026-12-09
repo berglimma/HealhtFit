@@ -293,12 +293,14 @@ struct RouteFlyoverSheet: View {
         guard coordinates.count >= 2 else { return }
         previewTask = Task { @MainActor in
             while !Task.isCancelled && isPreviewPlaying {
-                for step in 0...80 {
+                // 100 passos × 130 ms ≈ 13 s — sleep ≥ duração da animação da câmera
+                // (antes: 90 ms < 120 ms de animação → fila e preview “acelerado”).
+                for step in 0...100 {
                     guard !Task.isCancelled, isPreviewPlaying else { return }
-                    let t = Double(step) / 80.0
+                    let t = Double(step) / 100.0
                     flyProgress = t
                     applyCamera(at: t)
-                    try? await Task.sleep(nanoseconds: 90_000_000)
+                    try? await Task.sleep(nanoseconds: 130_000_000)
                 }
                 try? await Task.sleep(nanoseconds: 700_000_000)
             }
@@ -342,6 +344,7 @@ struct RouteFlyoverSheet: View {
             heading: heading,
             pitch: 58
         )
+        // Duração alinhada ao sleep do preview (~130 ms) — animação mais curta empilhava e acelerava.
         withAnimation(.easeInOut(duration: 0.12)) {
             cameraPosition = .camera(camera)
         }

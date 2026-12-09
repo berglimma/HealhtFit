@@ -52,6 +52,9 @@ struct DashboardView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     weatherHeroSection
+                    if ChristmasCardioChallenge.shouldShowCard {
+                        ChristmasCardioChallengeCard()
+                    }
                     weekDayWellnessSection
                     shareCardsSection
                     metricsRow
@@ -71,6 +74,7 @@ struct DashboardView: View {
             }
             .background(AppTheme.background)
             .navigationTitle("Dashboard")
+            .toolbar { dashboardTourToolbar }
             .task {
                 Task { await dashboardWeather.refreshIfNeeded() }
                 try? await Task.sleep(nanoseconds: 350_000_000)
@@ -1164,6 +1168,13 @@ struct DashboardView: View {
         return formatter.string(from: date)
     }
 
+    @ToolbarContentBuilder
+    private var dashboardTourToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            AppTourSparkleButton()
+        }
+    }
+
     private var headerSection: some View {
         HStack(alignment: .center, spacing: 10) {
             DuoMemberAvatarView(
@@ -1179,6 +1190,8 @@ struct DashboardView: View {
                 Text(MotivationMessages.namedGreeting(name: authService.currentUser?.greetingName ?? "Atleta"))
                     .font(.title2.bold())
                     .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text(dashboardHealthSubtitle)
                     .font(.subheadline)
                     .foregroundStyle(AppTheme.textSecondary)

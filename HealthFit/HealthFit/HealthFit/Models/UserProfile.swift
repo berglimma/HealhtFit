@@ -1135,6 +1135,38 @@ struct UserProfile: Codable, Identifiable, Equatable {
         return years >= minimumAgeYears && years <= maximumAgeYears && date <= now
     }
 
+    /// Nome de pessoa (cadastro / apelido). Rejeita coisas tipo `57Ctdk`.
+    static let personNameMinLength = 2
+    static let personNameMaxLength = 60
+
+    static var personNameFailureMessage: String {
+        "Use um nome real (somente letras). Exemplos: Berg, Ana Silva. Códigos como 57Ctdk não são válidos."
+    }
+
+    static func isValidPersonName(_ raw: String) -> Bool {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name.count >= personNameMinLength, name.count <= personNameMaxLength else { return false }
+
+        // Sem dígitos / símbolos de usuário — só letras (qualquer idioma), espaço, hífen e apóstrofo.
+        let allowed = CharacterSet.letters
+            .union(.whitespaces)
+            .union(CharacterSet(charactersIn: "-'’"))
+        guard name.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return false }
+
+        let letters = name.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        guard letters.count >= personNameMinLength else { return false }
+
+        // Tem que começar com letra (não hífen/espaço).
+        guard let first = name.unicodeScalars.first, CharacterSet.letters.contains(first) else {
+            return false
+        }
+
+        // Evita "A A" / espaços repetidos no meio.
+        if name.contains("  ") { return false }
+
+        return true
+    }
+
     /// Nome usado em saudações e mensagens do app.
     var greetingName: String {
         let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)

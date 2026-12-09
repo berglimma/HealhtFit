@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
@@ -38,10 +39,18 @@ import com.healthfit.android.ui.assistant.AssistantScreen
 import com.healthfit.android.ui.auth.AuthScreen
 import com.healthfit.android.ui.components.HealthFitTabBar
 import com.healthfit.android.ui.components.TabSpec
+import com.healthfit.android.ui.assistant.AssistantHolidayGreeting
+import com.healthfit.android.ui.home.AppTourFirstLaunchEffect
+import com.healthfit.android.ui.home.AppTourOverlay
+import com.healthfit.android.ui.home.AppTourStore
+import com.healthfit.android.ui.home.ChristmasGreetingScreen
 import com.healthfit.android.ui.home.DailyWellness
+import com.healthfit.android.ui.home.HolidayTheme
 import com.healthfit.android.ui.home.HomeScreen
 import com.healthfit.android.ui.home.WelcomeLoadingScreen
+import com.healthfit.android.ui.home.rememberAppTourController
 import com.healthfit.android.ui.nutrition.NutritionScreen
+import com.healthfit.android.ui.profile.DisplayNameStore
 import com.healthfit.android.ui.profile.ProfileScreen
 import com.healthfit.android.ui.pulse.PulseScreen
 import com.healthfit.android.ui.workouts.WorkoutsScreen
@@ -67,15 +76,36 @@ fun HealthFitRoot(
     healthConnectGateway: HealthConnectGateway,
     billingGateway: BillingGateway,
 ) {
+    val context = LocalContext.current
     val user by authRepository.currentUser.collectAsState(initial = null)
     val wellness = remember { DailyWellness() }
     val athlete = remember { com.healthfit.android.ui.home.AthleteProfile() }
     var showWelcome by remember { mutableStateOf(true) }
+    var showChristmas by remember { mutableStateOf(false) }
+    var greetingOverride by remember { mutableStateOf<String?>(null) }
+    val welcomeName = greetingOverride?.takeIf { it.isNotBlank() }
+        ?: DisplayNameStore.greetingName(
+            context = context,
+            uid = user?.uid.orEmpty(),
+            firebaseDisplayName = user?.displayName,
+            email = user?.email,
+        )
     if (showWelcome) {
         WelcomeLoadingScreen(
-            name = user?.displayName?.ifBlank { "Berg" } ?: "Berg",
-            onFinished = { showWelcome = false },
+            name = welcomeName,
+            sleepHours = wellness.sleepHours,
+            waterMl = wellness.waterMl,
+            waterGoalMl = wellness.goalMl,
+            healthIconStatus = wellness.healthIconStatus(),
+            onFinished = {
+                showWelcome = false
+                showChristmas = HolidayTheme.isActive()
+            },
         )
+        return
+    }
+    if (showChristmas) {
+        ChristmasGreetingScreen(onFinished = { showChristmas = false })
         return
     }
     val signedIn = user
@@ -84,8 +114,13 @@ fun HealthFitRoot(
         return
     }
 
-    val context = LocalContext.current
-    val greetingName = signedIn.displayName?.ifBlank { "Berg" } ?: "Berg"
+    val greetingName = greetingOverride?.takeIf { it.isNotBlank() }
+        ?: DisplayNameStore.greetingName(
+            context = context,
+            uid = signedIn.uid,
+            firebaseDisplayName = signedIn.displayName,
+            email = signedIn.email,
+        )
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -99,6 +134,7 @@ fun HealthFitRoot(
         }
     }
     LaunchedEffect(signedIn.uid) {
+        AssistantHolidayGreeting.queueIfNeeded(context, greetingName)
         val needsPermission = Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -123,68 +159,87 @@ fun HealthFitRoot(
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     // Hide tab bar while typing in IAssistente so the composer stays above the keyboard.
     val showBottomBar = showTabs && !(current == "assistant" && imeVisible)
+    val appTour = rememberAppTourController(context)
+    AppTourFirstLaunchEffect(controller = appTour, enabled = true)
 
-    Scaffold(
-        containerColor = HealthFitColors.Background,
-        bottomBar = {
-            if (showBottomBar) {
-                HealthFitTabBar(
-                    items = Tabs.map { tab ->
-                        if (tab.route == "assistant") {
-                            tab.copy(badge = if (current == "assistant") 0 else AssistantEngine.alerts(wellness).size)
-                        } else {
-                            tab
-                        }
-                    },
-                    selectedRoute = current,
-                    onSelect = { route ->
-                        navController.navigate(route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
+    fun navigateTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = HealthFitColors.Background,
+            bottomBar = {
+                if (showBottomBar) {
+                    HealthFitTabBar(
+                        items = Tabs.map { tab ->
+                            if (tab.route == "assistant") {
+                                tab.copy(badge = if (current == "assistant") 0 else AssistantEngine.alerts(wellness).size)
+                            } else {
+                                tab
                             }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                )
-            }
-        },
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = "home",
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            composable("home") {
-                HomeScreen(
-                    userName = signedIn.displayName?.ifBlank { signedIn.email.substringBefore('@') }.orEmpty(),
-                    wellness = wellness,
-                    onOpenPulse = { navController.navigate("pulse") },
-                )
-            }
-            composable("workouts") { WorkoutsScreen(userId = signedIn.uid) }
-            composable("nutrition") { NutritionScreen(wellness, athlete) }
-            composable("assistant") {
-                AssistantScreen(
-                    name = greetingName,
-                    wellness = wellness,
-                    athlete = athlete,
-                    userId = signedIn.uid,
-                )
-            }
-            composable("profile") {
-                ProfileScreen(
-                    profile = signedIn,
-                    wellness = wellness,
-                    athlete = athlete,
-                    onSignOut = { authRepository.signOut() },
-                )
-            }
-            composable("pulse") {
-                PulseScreen(onClose = { navController.popBackStack() })
+                        },
+                        selectedRoute = current,
+                        onSelect = { route ->
+                            if (!appTour.isPresented) navigateTab(route)
+                        },
+                    )
+                }
+            },
+        ) { padding ->
+            NavHost(
+                navController = navController,
+                startDestination = "home",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                composable("home") {
+                    HomeScreen(
+                        userName = greetingName,
+                        wellness = wellness,
+                        onOpenPulse = { navController.navigate("pulse") },
+                        onStartAppTour = { appTour.replay() },
+                    )
+                }
+                composable("workouts") { WorkoutsScreen(userId = signedIn.uid) }
+                composable("nutrition") { NutritionScreen(wellness, athlete) }
+                composable("assistant") {
+                    AssistantScreen(
+                        name = greetingName,
+                        wellness = wellness,
+                        athlete = athlete,
+                        userId = signedIn.uid,
+                    )
+                }
+                composable("profile") {
+                    ProfileScreen(
+                        profile = signedIn,
+                        wellness = wellness,
+                        athlete = athlete,
+                        onSignOut = { authRepository.signOut() },
+                        onDisplayNameChanged = { greetingOverride = it },
+                        healthConnectGateway = healthConnectGateway,
+                        requiresPasswordForDeletion = authRepository.requiresPasswordForDeletion(),
+                        onStartAppTour = { appTour.replay() },
+                    )
+                }
+                composable("pulse") {
+                    PulseScreen(onClose = { navController.popBackStack() })
+                }
             }
         }
+
+        AppTourOverlay(
+            controller = appTour,
+            onSelectRoute = { route -> navigateTab(route) },
+            onMarkCompleted = { AppTourStore.markCompleted(context) },
+        )
     }
 }

@@ -1,4 +1,5 @@
-• Corrida e caminhada: correção de crash (tela preta) ao iniciar e ao voltar ao app
-• GPS outdoor: precisão urbana e km reconciliado com pedômetro
-• Treino do dia: iniciar pela sugestão abre o treino certo
-• CrossFit e Método Hyrox com cronômetro de WOD e sync no Apple Watch
+• Correção da tela preta no iPad (abas estáveis + Tour)
+• Validação de nome no cadastro e perfil (bloqueia códigos inválidos)
+• Desafio Cardio de Natal: 1 cardio por dia de 06 a 25/12 — conclua e ganhe 30 dias grátis
+• Card do desafio no Dashboard com clima natalino, regras e voucher
+• Melhorias de corrida/caminhada, flyover e estabilidade geral

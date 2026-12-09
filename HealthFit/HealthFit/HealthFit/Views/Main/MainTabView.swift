@@ -21,6 +21,7 @@ struct MainTabView: View {
     @ObservedObject private var assistantNavigation = AssistantNavigationRouter.shared
     @ObservedObject private var coachService = CoachService.shared
     @ObservedObject private var languageStore = AppLanguageStore.shared
+    @ObservedObject private var appTour = AppTourStore.shared
     @State private var selectedTab = 0
     /// Only mount heavy tab roots after first visit — TabView otherwise builds all 5 eagerly.
     @State private var loadedTabs: Set<Int> = [0]
@@ -153,6 +154,13 @@ struct MainTabView: View {
             .onChange(of: scenePhase) { _, phase in
                 handleScenePhase(phase)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .healthFitIPadResumePaint)) { _ in
+                guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+                loadedTabs.insert(homeTabTag)
+                loadedTabs.insert(selectedTab)
+                syncActiveWorkoutHosting()
+                StageManagerSupport.repairForegroundWindow()
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 reclaimMemoryUnderPressure(reason: .warning)
                 // Só remonta overlay se o treino estiver em tela cheia (não minimizado).
@@ -261,6 +269,20 @@ struct MainTabView: View {
             hostedActiveMeditationOverlay
             stuckWorkoutRecoveryOverlay
             pendingWorkoutSummaryOverlay
+            if appTour.isPresented {
+                AppTourOverlayView(
+                    store: appTour,
+                    onSelectTab: { tab in
+                        loadedTabs.insert(tab)
+                        selectedTab = tab
+                    },
+                    onFinished: {
+                        presentProfilePromptIfNeeded()
+                    }
+                )
+                // Sem .transition(.opacity): no iPad o fade deixava o dimming preto preso.
+                .zIndex(40)
+            }
         }
     }
 
@@ -297,7 +319,18 @@ struct MainTabView: View {
 
     // MARK: - Tab bar
 
+    @ViewBuilder
     private var mainTabView: some View {
+        // iPadOS 18+ `TabView` automático usa `_UITabContainerView` em tela cheia e
+        // cobria o conteúdo (hierarquia viva + framebuffer preto). Shell próprio no iPad.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            ipadTabShell
+        } else {
+            phoneTabView
+        }
+    }
+
+    private var phoneTabView: some View {
         TabView(selection: tabSelection) {
             lazyTab(homeTabTag) {
                 DashboardView()
@@ -342,6 +375,84 @@ struct MainTabView: View {
         }
         .tint(AppTheme.accent)
         .tabViewStyle(.automatic)
+    }
+
+    private var ipadTabShell: some View {
+        VStack(spacing: 0) {
+            ipadTabBar
+            ZStack {
+                AppTheme.background.ignoresSafeArea()
+                ipadSelectedTabContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(AppTheme.background.ignoresSafeArea())
+    }
+
+    private var ipadTabBar: some View {
+        HStack(spacing: 0) {
+            ipadTabButton(tag: homeTabTag, title: L10n.Tab.home, systemImage: "house.fill", badge: 0)
+            ipadTabButton(tag: workoutsTabTag, title: L10n.Tab.workouts, systemImage: "dumbbell.fill", badge: 0)
+            ipadTabButton(tag: nutritionTabTag, title: L10n.Tab.nutrition, systemImage: "fork.knife", badge: 0)
+            ipadTabButton(
+                tag: assistantTabTag,
+                title: L10n.Tab.assistant,
+                systemImage: "bubble.left.and.bubble.right.fill",
+                badge: checkInService.assistantTabBadgeCount
+            )
+            ipadTabButton(tag: profileTabTag, title: L10n.Tab.profile, systemImage: "person.fill", badge: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .background(AppTheme.cardBackground.opacity(0.92))
+    }
+
+    private func ipadTabButton(tag: Int, title: String, systemImage: String, badge: Int) -> some View {
+        let selected = selectedTab == tag
+        return Button {
+            tabSelection.wrappedValue = tag
+        } label: {
+            VStack(spacing: 4) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 18, weight: .semibold))
+                    if badge > 0 {
+                        Text(badge > 9 ? "9+" : "\(badge)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.red))
+                            .offset(x: 10, y: -8)
+                    }
+                }
+                Text(title)
+                    .font(.caption2.weight(selected ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(selected ? AppTheme.accent : AppTheme.textSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var ipadSelectedTabContent: some View {
+        switch selectedTab {
+        case workoutsTabTag:
+            lazyTab(workoutsTabTag) { WorkoutListView() }
+        case nutritionTabTag:
+            lazyTab(nutritionTabTag) { MealPlanView() }
+        case assistantTabTag:
+            lazyTab(assistantTabTag) { HealthChatView() }
+        case profileTabTag:
+            lazyTab(profileTabTag) { ProfileView() }
+        default:
+            lazyTab(homeTabTag) { DashboardView() }
+        }
     }
 
     // MARK: - Overlays
@@ -459,6 +570,7 @@ struct MainTabView: View {
             workoutStore.resumeActiveWorkout()
         }
         syncActiveWorkoutHosting()
+        appTour.presentIfNeeded()
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(700))
             presentProfilePromptIfNeeded()
@@ -486,6 +598,10 @@ struct MainTabView: View {
             ClimbingGearService.shared.notifyInspectionIfNeeded()
             // Remonta UI do treino se a sessão ainda existe (overlays foram liberados no background).
             syncActiveWorkoutHosting()
+            // iPad: Stage Manager / app switch pode deixar a tab sem content
+            // (lazyTab → só AppTheme.background = tela escura).
+            loadedTabs.insert(homeTabTag)
+            loadedTabs.insert(selectedTab)
             if didEnterBackgroundForSummary {
                 // Só limpa pickers órfãos após background real (não no resume do Control Center).
                 MediaPickerPresentationCleanup.dismissOrphanedPickers()
@@ -496,6 +612,7 @@ struct MainTabView: View {
                 }
             }
             didEnterBackgroundForSummary = false
+            StageManagerSupport.repairForegroundWindow()
             Task { @MainActor in
                 await remountStuckWorkoutHostIfNeeded()
             }
@@ -582,6 +699,10 @@ struct MainTabView: View {
     // MARK: - Profile prompt
 
     private func presentProfilePromptIfNeeded() {
+        guard !appTour.isPresented else {
+            isShowingProfileDataPrompt = false
+            return
+        }
         guard profileReminder.activePrompt != nil else {
             isShowingProfileDataPrompt = false
             return

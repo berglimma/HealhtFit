@@ -619,6 +619,7 @@ struct PlanRequirementBadge: View {
 struct CourtesyRedeemSheet: View {
     @EnvironmentObject private var subscriptions: SubscriptionService
     @Environment(\.dismiss) private var dismiss
+    var initialCode: String = ""
     @State private var code = ""
     @State private var didSucceed = false
 
@@ -633,6 +634,11 @@ struct CourtesyRedeemSheet: View {
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .textFieldStyle(HealthFitTextFieldStyle())
+                    .onAppear {
+                        if code.isEmpty, !initialCode.isEmpty {
+                            code = initialCode
+                        }
+                    }
 
                 if didSucceed, let grant = subscriptions.courtesyGrant {
                     Text("Pronto: plano \(grant.plan.displayName) até \(grant.expirationDateText).")

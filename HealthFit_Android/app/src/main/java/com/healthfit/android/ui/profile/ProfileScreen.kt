@@ -1,9 +1,11 @@
 package com.healthfit.android.ui.profile
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +26,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -45,29 +51,41 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.health.connect.client.PermissionController
 import com.healthfit.android.R
 import com.healthfit.android.ui.components.BiotypeSection
 import com.healthfit.android.ui.home.ConstancyStore
 import com.healthfit.android.ui.home.DailyWellness
 import com.healthfit.android.ui.home.SleepCard
 import com.healthfit.android.ui.home.WaterCard
+import com.healthfit.core.auth.AccountDeletion
+import com.healthfit.core.health.HealthConnectGateway
+import kotlinx.coroutines.launch
 import com.healthfit.android.ui.components.DarkCard
 import com.healthfit.core.model.UserProfile
 import com.healthfit.designsystem.HealthFitColors
@@ -81,6 +99,10 @@ fun ProfileScreen(
     wellness: DailyWellness,
     athlete: com.healthfit.android.ui.home.AthleteProfile,
     onSignOut: () -> Unit,
+    onDisplayNameChanged: (String) -> Unit = {},
+    healthConnectGateway: HealthConnectGateway? = null,
+    requiresPasswordForDeletion: Boolean = true,
+    onStartAppTour: () -> Unit = {},
 ) {
     val modalities = remember {
         mutableStateListOf(
@@ -111,7 +133,7 @@ fun ProfileScreen(
     var supplementsOn by remember { mutableStateOf(true) }
     var mealsOn by remember { mutableStateOf(true) }
     var page by remember { mutableStateOf("main") }
-    var birth by remember { mutableStateOf("") }
+    var birth by remember { mutableStateOf(TextFieldValue("")) }
     val context = LocalContext.current
     var coverFile by remember { mutableStateOf(File(context.filesDir, "profile/cover.jpg").takeIf { it.exists() }) }
     var avatarFile by remember { mutableStateOf(File(context.filesDir, "profile/avatar.jpg").takeIf { it.exists() }) }
@@ -134,7 +156,15 @@ fun ProfileScreen(
     var prescribed by remember { mutableStateOf(false) }
     var rest by remember { mutableIntStateOf(75) }
     var synced by remember { mutableStateOf(false) }
-    var nickname by remember { mutableStateOf(profile.displayName.ifBlank { "Berg" }) }
+    var nickname by remember {
+        mutableStateOf(
+            DisplayNameStore.get(
+                context,
+                profile.uid,
+                fallback = profile.displayName.ifBlank { "Berg" },
+            ),
+        )
+    }
     var plan by remember { mutableStateOf("Fit") }
     var role by remember { mutableStateOf("Aluno") }
     var hasTrainer by remember { mutableStateOf(false) }
@@ -152,6 +182,34 @@ fun ProfileScreen(
     var feedbackText by remember { mutableStateOf("") }
     var feedbackSent by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var deletePassword by remember { mutableStateOf("") }
+    var deleteBusy by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    var hcStatus by remember { mutableStateOf("Disponível") }
+    var hcSteps by remember { mutableStateOf<Long?>(null) }
+    val scope = rememberCoroutineScope()
+    val hcPermissionLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract(),
+    ) { granted ->
+        scope.launch {
+            val gateway = healthConnectGateway ?: return@launch
+            if (!gateway.isAvailable()) {
+                hcStatus = "Indisponível neste aparelho"
+                return@launch
+            }
+            if (granted.containsAll(gateway.requiredPermissions) || gateway.hasAllPermissions()) {
+                val snap = gateway.readTodaySnapshot()
+                hcSteps = snap?.steps
+                hcStatus = when {
+                    snap == null -> "Conectado"
+                    else -> "Hoje: ${snap.steps} passos"
+                }
+                synced = true
+            } else {
+                hcStatus = "Permissões parciais — toque para autorizar"
+            }
+        }
+    }
     val measures = remember {
         mutableStateMapOf(
             "Pescoço" to "",
@@ -182,7 +240,16 @@ fun ProfileScreen(
                 "O HealthFit é um diário de treino e nutrição. Não substitui personal, nutricionista ou médico. A assinatura é cobrada pela loja do aparelho.",
                 { page = "main" },
             )
+            "modalities" -> ModalitiesPage(
+                modalities = modalities,
+                active = active,
+                onBack = { page = "main" },
+            )
             "coach" -> CoachHubScreen(
+                role = CoachAccountRole.fromProfileLabel(role),
+                uid = profile.uid,
+                hasTrainerOnProfile = hasTrainer,
+                trainerName = trainerName,
                 onBack = { page = "main" },
                 onOpen = { page = it },
                 sent = prescribed,
@@ -203,9 +270,28 @@ fun ProfileScreen(
                 "Escreva para o suporte pelo formulário de feedback nesta tela, com o tipo Dúvida. A resposta usa o e-mail da sua conta.",
                 { page = "main" },
             )
-            else -> ProfileDetail(page, wellness.weightKg, athlete.heightCm, rest, synced, { wellness.weightKg = it }, { athlete.heightCm = it }, { rest = it }, { synced = true }) {
-                page = "main"
-            }
+            else -> ProfileDetail(
+                page = page,
+                weight = wellness.weightKg,
+                height = athlete.heightCm,
+                rest = rest,
+                synced = synced,
+                hcStatus = hcStatus,
+                onWeight = { wellness.weightKg = it },
+                onHeight = { athlete.heightCm = it },
+                onRest = { rest = it },
+                onSync = { synced = true },
+                onConnectHealth = {
+                    val gateway = healthConnectGateway
+                    if (gateway == null || !gateway.isAvailable()) {
+                        hcStatus = "Health Connect indisponível"
+                        Toast.makeText(context, "Instale ou atualize o Health Connect", Toast.LENGTH_SHORT).show()
+                    } else {
+                        hcPermissionLauncher.launch(gateway.requiredPermissions)
+                    }
+                },
+                onBack = { page = "main" },
+            )
         }
         return
     }
@@ -251,7 +337,14 @@ fun ProfileScreen(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         )
-        NicknameSection(nickname) { nickname = it }
+        NicknameSection(nickname) { value ->
+            nickname = value
+            val trimmed = value.trim()
+            DisplayNameStore.set(context, profile.uid, value)
+            if (trimmed.isEmpty() || com.healthfit.core.auth.PersonNamePolicy.isValid(trimmed)) {
+                onDisplayNameChanged(trimmed)
+            }
+        }
         PlanRow(plan) { page = "plan" }
         Spacer(Modifier.height(12.dp))
         Text("Você é", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -271,79 +364,23 @@ fun ProfileScreen(
             fontSize = 13.sp,
             modifier = Modifier.padding(vertical = 8.dp),
         )
-        CoachEntryCard(onClick = { page = "coach" })
+        CoachEntryCard(
+            role = CoachAccountRole.fromProfileLabel(role),
+            uid = profile.uid,
+            hasTrainerOnProfile = hasTrainer,
+            trainerName = trainerName,
+            onClick = { page = "coach" },
+        )
         Spacer(Modifier.height(16.dp))
         BiotypeSection(athlete.bodyType) { athlete.bodyType = it }
         Spacer(Modifier.height(18.dp))
-        Text("Modalidades que pratico", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        DarkCard {
-            Text(
-                "Marque o que você pratica. A lista de treinos mostra só as modalidades ativas.",
-                color = Color(0xFFB7C0C8),
-                fontSize = 13.sp,
-            )
-            Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Marcar todas",
-                    color = HealthFitColors.Accent,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable {
-                        active.clear()
-                        active.addAll(modalities.map { it.title })
-                    },
-                )
-                Text(
-                    "  Só musculação",
-                    color = HealthFitColors.Accent,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable {
-                        active.clear()
-                        active.add("Musculação")
-                    },
-                )
-                Spacer(Modifier.weight(1f))
-                Text("${active.size} ativas", color = HealthFitColors.Accent, fontWeight = FontWeight.Bold)
-            }
-        }
-        var lastGroup = ""
-        modalities.forEach { item ->
-            if (item.group != lastGroup) {
-                lastGroup = item.group
-                Text(
-                    item.group,
-                    color = Color(0xFF8E989F),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
-                )
-            }
-            val on = item.title in active
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        if (on) active.remove(item.title) else active.add(item.title)
-                    }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(item.icon, contentDescription = null, tint = HealthFitColors.Accent, modifier = Modifier.size(22.dp))
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    Text(item.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text(item.subtitle, color = Color(0xFF8E989F), fontSize = 12.sp)
-                }
-                if (on) {
-                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = HealthFitColors.Accent)
-                } else {
-                    Box(
-                        Modifier
-                            .size(22.dp)
-                            .border(1.5.dp, Color(0xFF8E989F), CircleShape),
-                    )
-                }
-            }
-        }
+        val modalityPreview = active.take(3).joinToString(" · ").ifBlank { "Toque para escolher" }
+        val extraModalities = (active.size - 3).coerceAtLeast(0)
+        PracticedModalitiesCard(
+            activeCount = active.size,
+            preview = if (extraModalities > 0) "$modalityPreview +$extraModalities" else modalityPreview,
+            onClick = { page = "modalities" },
+        )
         LinkedProSection(
             title = "Personal",
             question = "Você tem personal?",
@@ -366,7 +403,7 @@ fun ProfileScreen(
             onEmail = { nutriEmail = it },
             hint = "Cadastre o e-mail para enviar o relatório de nutrição.",
         )
-        HealthIconSection(healthy = wellness.sleepHours > 0f && wellness.waterMl > 0)
+        HealthIconSection(status = wellness.healthIconStatus(), detail = wellness.healthIconDetailMessage())
         Text(
             "Sono e Hidratação",
             color = Color.White,
@@ -380,7 +417,7 @@ fun ProfileScreen(
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
         )
-        SleepCard(hours = wellness.sleepHours, onHours = { wellness.sleepHours = it })
+        SleepCard(hours = wellness.sleepHours, onHours = { wellness.updateSleepHours(it) })
         Spacer(Modifier.height(12.dp))
         WaterCard(
             ml = wellness.waterMl,
@@ -441,10 +478,12 @@ fun ProfileScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             OutlinedTextField(
-                birth,
-                { birth = it.take(10) },
+                value = birth,
+                onValueChange = { birth = formatBirthDateField(it) },
                 label = { Text("Data de nascimento") },
                 placeholder = { Text("dd/mm/aaaa") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
@@ -496,17 +535,36 @@ fun ProfileScreen(
         Text("Integrações", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         DarkCard(onClick = { page = "integrations" }) {
-            IntegrationRow(Icons.Filled.Favorite, "Health Connect", "Disponível", HealthFitColors.Accent)
-            IntegrationRow(Icons.Filled.Watch, "Galaxy Watch7", if (synced) "Sincronizado agora" else "Sincronização ativa", Color(0xFFB7C0C8))
+            IntegrationRow(Icons.Filled.Favorite, "Health Connect", hcStatus, HealthFitColors.Accent)
+            IntegrationRow(
+                Icons.Filled.Watch,
+                "Wear OS",
+                if (synced) "Sincronização ativa" else "Companion no relógio (quando pareado)",
+                Color(0xFFB7C0C8),
+            )
             IntegrationRow(Icons.Filled.Notifications, "Notificações", "Ativas", Color(0xFFB7C0C8))
             IntegrationRow(Icons.Filled.Favorite, "Sensor Bluetooth", "Toque para parear BPM", Color(0xFFB7C0C8))
         }
         Text(
-            "Passos e calorias entram pelo Health Connect. O relógio sincroniza treinos e batimentos.",
+            "Com permissão, o HealthFit lê passos/sono/calorias e grava treinos no Health Connect.",
             color = Color(0xFF8E989F),
             fontSize = 12.sp,
             modifier = Modifier.padding(vertical = 8.dp),
         )
+        LaunchedEffect(healthConnectGateway) {
+            val gateway = healthConnectGateway ?: return@LaunchedEffect
+            if (!gateway.isAvailable()) {
+                hcStatus = "Indisponível neste aparelho"
+                return@LaunchedEffect
+            }
+            if (gateway.hasAllPermissions()) {
+                val snap = gateway.readTodaySnapshot()
+                hcSteps = snap?.steps
+                hcStatus = snap?.let { "Hoje: ${it.steps} passos" } ?: "Conectado"
+            } else {
+                hcStatus = "Toque para autorizar"
+            }
+        }
         Text("Notificações de Nutrição", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(8.dp))
         DarkCard {
@@ -526,6 +584,11 @@ fun ProfileScreen(
             Text("App", color = Color(0xFF8E989F), fontSize = 12.sp)
             Text("HealthFit", color = Color.White, fontWeight = FontWeight.SemiBold)
             Text("Versão 1.0", color = Color(0xFFB7C0C8), fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        DarkCard(onClick = onStartAppTour) {
+            Text("Tour do app", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("Rever o guia das 5 abas", color = Color(0xFF8E989F), fontSize = 12.sp)
         }
         Text("Legal", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
         Spacer(Modifier.height(8.dp))
@@ -607,18 +670,80 @@ fun ProfileScreen(
         )
         if (showDelete) {
             AlertDialog(
-                onDismissRequest = { showDelete = false },
+                onDismissRequest = { if (!deleteBusy) showDelete = false },
                 containerColor = HealthFitColors.CardBackground,
                 title = { Text("Excluir conta", color = Color.White) },
-                text = { Text("A sessão local deste aparelho será encerrada.", color = Color(0xFFD5DDE3)) },
+                text = {
+                    Column {
+                        Text(
+                            "Isso apaga permanentemente sua conta, dados na nuvem ligados a ela e dados locais neste aparelho. Não dá para desfazer.",
+                            color = Color(0xFFD5DDE3),
+                        )
+                        if (requiresPasswordForDeletion) {
+                            OutlinedTextField(
+                                value = deletePassword,
+                                onValueChange = { deletePassword = it },
+                                label = { Text("Senha da conta") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                enabled = !deleteBusy,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedBorderColor = HealthFitColors.Accent,
+                                    unfocusedBorderColor = Color(0xFF3A4148),
+                                    cursorColor = HealthFitColors.Accent,
+                                    focusedLabelColor = HealthFitColors.Accent,
+                                    unfocusedLabelColor = Color(0xFF8E989F),
+                                ),
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            )
+                        }
+                        deleteError?.let {
+                            Text(it, color = HealthFitColors.Danger, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                        }
+                        if (deleteBusy) {
+                            CircularProgressIndicator(
+                                color = HealthFitColors.Accent,
+                                modifier = Modifier.padding(top = 12.dp).size(24.dp),
+                            )
+                        }
+                    }
+                },
                 confirmButton = {
-                    TextButton(onClick = {
-                        showDelete = false
-                        onSignOut()
-                    }) { Text("Excluir", color = HealthFitColors.Danger) }
+                    TextButton(
+                        enabled = !deleteBusy && (!requiresPasswordForDeletion || deletePassword.isNotBlank()),
+                        onClick = {
+                            deleteBusy = true
+                            deleteError = null
+                            scope.launch {
+                                val result = AccountDeletion.deleteAccount(
+                                    context = context,
+                                    password = deletePassword.takeIf { requiresPasswordForDeletion },
+                                )
+                                deleteBusy = false
+                                if (result.success) {
+                                    showDelete = false
+                                    deletePassword = ""
+                                    Toast.makeText(context, "Conta excluída", Toast.LENGTH_SHORT).show()
+                                    onSignOut()
+                                } else {
+                                    deleteError = result.message
+                                        ?: if (result.needsReauth) "Confirme a senha para excluir." else "Falha ao excluir"
+                                }
+                            }
+                        },
+                    ) { Text("Excluir definitivamente", color = HealthFitColors.Danger) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showDelete = false }) { Text("Cancelar", color = HealthFitColors.Accent) }
+                    TextButton(
+                        enabled = !deleteBusy,
+                        onClick = {
+                            showDelete = false
+                            deletePassword = ""
+                            deleteError = null
+                        },
+                    ) { Text("Cancelar", color = HealthFitColors.Accent) }
                 },
             )
         }
@@ -634,18 +759,36 @@ private fun RoleCard(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
-            .height(92.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(color)
-            .border(if (selected) 2.dp else 0.dp, if (selected) Color.White else Color.Transparent, RoundedCornerShape(16.dp))
+            .height(100.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(color.copy(alpha = if (selected) 1f else 0.82f), color.copy(alpha = 0.55f)),
+                ),
+            )
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.10f),
+                shape = shape,
+            )
             .clickable(onClick = onClick)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White)
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.height(8.dp))
         Text(title, color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, fontSize = 13.sp)
     }
 }
@@ -657,10 +800,12 @@ private fun ProfileDetail(
     height: String,
     rest: Int,
     synced: Boolean,
+    hcStatus: String,
     onWeight: (String) -> Unit,
     onHeight: (String) -> Unit,
     onRest: (Int) -> Unit,
     onSync: () -> Unit,
+    onConnectHealth: () -> Unit,
     onBack: () -> Unit,
 ) {
     Column(
@@ -725,15 +870,26 @@ private fun ProfileDetail(
             else -> {
                 Text("Integrações", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    if (synced) "Galaxy Watch7 sincronizado. Passos e batimentos entram pelo Health Connect." else "Health Connect disponível. O Galaxy Watch7 sincroniza treino e BPM.",
+                    "Autorize o Health Connect para ler passos, sono e calorias, e gravar treinos concluídos. O companion Wear OS sincroniza quando o relógio está pareado.",
                     color = HealthFitColors.TextSecondary,
                 )
                 Text(
-                    if (synced) "Sincronizado" else "Sincronizar Galaxy Watch7",
-                    color = if (synced) Color.Black else Color.White,
+                    "Health Connect · $hcStatus",
+                    color = Color.Black,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .padding(top = 16.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(HealthFitColors.Accent)
+                        .clickable(onClick = onConnectHealth)
+                        .padding(14.dp),
+                )
+                Text(
+                    if (synced) "Wear OS · sincronização ativa" else "Marcar Wear OS como sincronizado",
+                    color = if (synced) Color.Black else Color.White,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .padding(top = 10.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (synced) HealthFitColors.Accent else HealthFitColors.CardBackground)
                         .clickable(onClick = onSync)
@@ -741,6 +897,212 @@ private fun ProfileDetail(
                 )
             }
         }
+    }
+}
+
+/** Formats digits as dd/mm/yyyy while typing (e.g. 13041999 → 13/04/1999). */
+private fun formatBirthDateDigits(digits: String): String {
+    val d = digits.filter { it.isDigit() }.take(8)
+    return when {
+        d.length <= 2 -> d
+        d.length <= 4 -> "${d.substring(0, 2)}/${d.substring(2)}"
+        else -> "${d.substring(0, 2)}/${d.substring(2, 4)}/${d.substring(4)}"
+    }
+}
+
+/**
+ * Keeps the caret after the digit the user just typed when slashes are inserted.
+ * Without this, Compose leaves the cursor before the new digit (e.g. 19|90).
+ */
+private fun formatBirthDateField(incoming: TextFieldValue): TextFieldValue {
+    val raw = incoming.text
+    val cursor = incoming.selection.start.coerceIn(0, raw.length)
+    val digitsBeforeCursor = raw.take(cursor).count { it.isDigit() }.coerceAtMost(8)
+    val formatted = formatBirthDateDigits(raw)
+    val newCursor = if (digitsBeforeCursor == 0) {
+        0
+    } else {
+        var seen = 0
+        var pos = formatted.length
+        for (i in formatted.indices) {
+            if (formatted[i].isDigit()) {
+                seen++
+                if (seen >= digitsBeforeCursor) {
+                    pos = i + 1
+                    break
+                }
+            }
+        }
+        pos
+    }
+    return TextFieldValue(
+        text = formatted,
+        selection = TextRange(newCursor.coerceIn(0, formatted.length)),
+    )
+}
+
+@Composable
+private fun PracticedModalitiesCard(
+    activeCount: Int,
+    preview: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(168.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(Modifier.matchParentSize()) {
+            Image(
+                painter = painterResource(R.drawable.cardiocovercorrida),
+                contentDescription = null,
+                modifier = Modifier.weight(0.55f).fillMaxHeight(),
+                contentScale = ContentScale.Crop,
+            )
+            Column(Modifier.weight(0.45f).fillMaxHeight()) {
+                Image(
+                    painter = painterResource(R.drawable.cardiocoverkitesurf),
+                    contentDescription = null,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentScale = ContentScale.Crop,
+                )
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    Image(
+                        painter = painterResource(R.drawable.fightcoverluta),
+                        contentDescription = null,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Image(
+                        painter = painterResource(R.drawable.meditacaocoverfoco),
+                        contentDescription = null,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.78f)),
+                    ),
+                ),
+        )
+        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            Text("PERFIL", color = HealthFitColors.Accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Text("Modalidades que pratico", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            Text(
+                "$activeCount ativas · $preview",
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 13.sp,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModalitiesPage(
+    modalities: List<Modality>,
+    active: MutableList<String>,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(HealthFitColors.Background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)) {
+            Text(
+                "Fechar",
+                color = HealthFitColors.Accent,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable(onClick = onBack).padding(8.dp),
+            )
+            Text(
+                "Modalidades que pratico",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        DarkCard {
+            Text(
+                "Marque o que você pratica. A lista de treinos mostra só as modalidades ativas.",
+                color = Color(0xFFB7C0C8),
+                fontSize = 13.sp,
+            )
+            Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Marcar todas",
+                    color = HealthFitColors.Accent,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable {
+                        active.clear()
+                        active.addAll(modalities.map { it.title })
+                    },
+                )
+                Text(
+                    "  Só musculação",
+                    color = HealthFitColors.Accent,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable {
+                        active.clear()
+                        active.add("Musculação")
+                    },
+                )
+                Spacer(Modifier.weight(1f))
+                Text("${active.size} ativas", color = HealthFitColors.Accent, fontWeight = FontWeight.Bold)
+            }
+        }
+        var lastGroup = ""
+        modalities.forEach { item ->
+            if (item.group != lastGroup) {
+                lastGroup = item.group
+                Text(
+                    item.group,
+                    color = Color(0xFF8E989F),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+                )
+            }
+            val on = item.title in active
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (on) active.remove(item.title) else active.add(item.title)
+                    }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(item.icon, contentDescription = null, tint = HealthFitColors.Accent, modifier = Modifier.size(22.dp))
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text(item.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(item.subtitle, color = Color(0xFF8E989F), fontSize = 12.sp)
+                }
+                if (on) {
+                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = HealthFitColors.Accent)
+                } else {
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .border(1.5.dp, Color(0xFF8E989F), CircleShape),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 

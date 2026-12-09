@@ -3,6 +3,8 @@ import Foundation
 extension Notification.Name {
     static let healthFitRestDayMarked = Notification.Name("healthFitRestDayMarked")
     static let healthFitDidExplicitLogout = Notification.Name("healthFitDidExplicitLogout")
+    /// iPad: voltou de outro app — limpar overlays pretos e reparar paint.
+    static let healthFitIPadResumePaint = Notification.Name("healthFitIPadResumePaint")
 }
 
 /// Dia de descanso declarado + alerta de 7 dias seguidos (meditação não conta como treino).

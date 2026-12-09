@@ -1,4 +1,5 @@
-• Course et marche : correction d’un plantage (écran noir) au démarrage ou au retour
-• GPS outdoor : précision urbaine et km réconcilié avec le podomètre
-• Entraînement du jour : démarrer depuis la suggestion ouvre le bon entraînement
-• CrossFit et Méthode Hyrox avec chrono WOD et sync Apple Watch
+• Correction de l’écran noir sur iPad (onglets stables + Tour)
+• Validation du nom à l’inscription et au profil (bloque les codes invalides)
+• Défi Cardio de Noël : 1 cardio par jour du 06 au 25/12 — terminez pour 30 jours offerts
+• Carte du défi sur le Dashboard avec ambiance de fêtes, règles et bon
+• Améliorations course/marche, flyover et stabilité générale

@@ -149,6 +149,11 @@
 		<string>instagram-stories</string>
 		<string>whatsapp</string>
 	</array>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>FitnessTrackingPrecise</key>
+		<string>HealthFit precisa de localização precisa para medir os quilômetros e desenhar a rota da corrida, caminhada ou bike.</string>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

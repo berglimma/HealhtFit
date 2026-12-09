@@ -1,4 +1,5 @@
-• Run and walk: fixes a crash (black screen) when starting or returning to the app
-• Outdoor GPS: urban accuracy and distance reconciled with the pedometer
-• Workout of the day: starting from the suggestion opens the correct workout
-• CrossFit and Hyrox Method with WOD timer and Apple Watch sync
+• iPad black-screen fix (stable tabs + in-app Tour)
+• Person-name validation on sign-up and profile (blocks invalid codes)
+• Christmas Cardio Challenge: 1 cardio day from Dec 6–25 — finish for 30 days free
+• Challenge card on the Dashboard with holiday scene, rules, and voucher
+• Running/walking, flyover, and overall stability improvements

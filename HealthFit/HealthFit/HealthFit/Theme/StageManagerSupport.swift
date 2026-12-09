@@ -1,8 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Configuração visual para Stage Manager / Organizer visual (iPhone e iPad).
-/// O ícone no canto superior esquerdo da miniatura é desenhado pelo sistema a partir do App Icon.
+/// Chrome de janela para iPhone/iPad. Evita mexer em `frame` (Stage Manager quebra e fica tela preta).
 enum StageManagerSupport {
     static var defaultWidth: CGFloat {
         UIDevice.current.userInterfaceIdiom == .pad ? 520 : 390
@@ -12,7 +11,6 @@ enum StageManagerSupport {
         UIDevice.current.userInterfaceIdiom == .pad ? 780 : 780
     }
 
-    /// Aplica fundo e tint das cores reais do HealthFit em todas as janelas ativas.
     @MainActor
     static func applyWindowChrome() {
         let bg = UIColor(named: "Background") ?? UIColor(red: 0.06, green: 0.08, blue: 0.09, alpha: 1)
@@ -21,34 +19,42 @@ enum StageManagerSupport {
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
             for window in windowScene.windows {
-                window.backgroundColor = bg
+                // Não pinta o fundo da UIWindow no iPad — conflita com Stage Manager / compositor.
+                if UIDevice.current.userInterfaceIdiom != .pad {
+                    window.backgroundColor = bg
+                }
                 window.tintColor = accent
                 window.overrideUserInterfaceStyle = .dark
             }
         }
     }
 
-    /// Cena sem janela key visível → só o fundo escuro (repro iPhone + Stage Manager no iPad).
+    /// Só garante key window visível — sem alterar frames (isso gerava tela preta no iPad).
     @MainActor
     static func repairForegroundWindow() {
+        // No iPad, makeKeyAndVisible / trocar background da window piora Stage Manager.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return
+        }
         applyWindowChrome()
 
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let activeScenes = scenes.filter { $0.activationState == .foregroundActive }
-        let targets = activeScenes.isEmpty ? scenes : activeScenes
+        let targets = scenes.filter { $0.activationState == .foregroundActive }
+        let list = targets.isEmpty ? scenes : targets
 
-        for scene in targets {
-            let hasKeyVisible = scene.windows.contains { $0.isKeyWindow && !$0.isHidden && $0.rootViewController != nil }
-            // iPhone: só intervém se realmente não houver key window (evita churn no cold start).
-            if UIDevice.current.userInterfaceIdiom != .pad, hasKeyVisible { continue }
-
-            let window = scene.windows.first(where: { $0.rootViewController != nil && !$0.isHidden })
-                ?? scene.windows.first(where: \.isKeyWindow)
+        for scene in list {
+            let candidates = scene.windows.filter { $0.rootViewController != nil && !$0.isHidden }
+            let window = candidates.first(where: \.isKeyWindow)
+                ?? candidates.max(by: { ($0.rootViewController?.view.subviews.count ?? 0) < ($1.rootViewController?.view.subviews.count ?? 0) })
                 ?? scene.windows.first(where: { $0.rootViewController != nil })
-                ?? scene.windows.first
             guard let window else { continue }
             window.isHidden = false
-            window.makeKeyAndVisible()
+            window.alpha = 1
+            window.rootViewController?.view.isHidden = false
+            window.rootViewController?.view.alpha = 1
+            if !window.isKeyWindow {
+                window.makeKeyAndVisible()
+            }
         }
     }
 }

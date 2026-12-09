@@ -94,6 +94,12 @@ final class AuthService: ObservableObject {
             return
         }
 
+        guard UserProfile.isValidPersonName(trimmedName) else {
+            errorMessage = UserProfile.personNameFailureMessage
+            isLoading = false
+            return
+        }
+
         guard UserProfile.isValidDateOfBirth(dateOfBirth) else {
             errorMessage = "Informe uma data de nascimento válida (\(UserProfile.minimumAgeYears) a \(UserProfile.maximumAgeYears) anos)."
             isLoading = false

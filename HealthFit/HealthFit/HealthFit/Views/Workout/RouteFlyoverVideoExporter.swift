@@ -69,8 +69,9 @@ enum RouteFlyoverVideoExporter {
     struct Config {
         /// 720p vertical: bem mais leve na memória ao gerar/compartilhar (evita jetsam).
         var size = CGSize(width: 720, height: 1280)
-        var fps: Int = 18
-        var durationSeconds: Double = 8.0
+        /// Ritmo cinemático original (1.0.10): 20 fps / ~8,5 s — não acelerar o sobrevoo.
+        var fps: Int = 20
+        var durationSeconds: Double = 8.5
         var maxRoutePoints: Int = 180
     }
 

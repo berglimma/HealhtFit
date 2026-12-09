@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bed
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
@@ -41,10 +43,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -63,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.healthfit.android.R
 import com.healthfit.designsystem.HealthFitColors
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -73,26 +78,31 @@ fun HomeScreen(
     userName: String,
     wellness: DailyWellness,
     onOpenPulse: () -> Unit,
+    onStartAppTour: () -> Unit = {},
 ) {
     var finished by remember { mutableStateOf<FinishedWorkout?>(null) }
     var reportKind by remember { mutableStateOf<ReportKind?>(null) }
     var showConstancy by remember { mutableStateOf(false) }
     var weeklySeen by remember { mutableStateOf(false) }
+    var showXmasPrizeHint by remember { mutableStateOf(false) }
     val goalMl = wellness.goalMl
     val name = userName.ifBlank { "Berg" }
     val today = LocalDate.now()
     val weekStart = today.minusDays((today.dayOfWeek.value % 7).toLong())
+    val context = LocalContext.current
+    val weather = remember { DashboardWeatherState() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            weather.refresh(context)
+            delay(10_000)
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(HealthFitColors.Background)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(320.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF16321C), Color(0xFF0E1113)),
-                    ),
-                ),
+        DashboardWeatherAtmosphere(
+            condition = weather.condition,
+            period = weather.dayPeriod,
+            modifier = Modifier.fillMaxWidth().height(340.dp),
         )
     Column(
         modifier = Modifier
@@ -131,15 +141,42 @@ fun HomeScreen(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
+            DashboardWeatherTempChip(weather, Modifier.padding(end = 8.dp))
             BrandLogo(onClick = onOpenPulse)
         }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(2.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset(y = (-8).dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            AppTourSparkleButton(onClick = onStartAppTour)
+        }
         PulseHero(onClick = onOpenPulse)
+        if (ChristmasCardioChallenge.shouldShowCard(today)) {
+            Spacer(Modifier.height(16.dp))
+            ChristmasCardioChallengeCard(onClaimHint = { code ->
+                showXmasPrizeHint = true
+            })
+            if (showXmasPrizeHint) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Voucher copiado. Cole em Assinaturas / código de cortesia para ativar ${ChristmasCardioChallenge.RewardDays} dias grátis.",
+                    color = HealthFitColors.Accent,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(HealthFitColors.Accent.copy(alpha = 0.12f))
+                        .padding(12.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
         WeekStrip(weekStart = weekStart, today = today)
         Spacer(Modifier.height(16.dp))
-        SleepCard(hours = wellness.sleepHours, onHours = { wellness.sleepHours = it })
+        SleepCard(hours = wellness.sleepHours, onHours = { wellness.updateSleepHours(it) })
         Spacer(Modifier.height(12.dp))
         WaterCard(
             ml = wellness.waterMl,
@@ -189,10 +226,10 @@ private fun BrandLogo(onClick: () -> Unit) {
         animationSpec = infiniteRepeatable(tween(1050), RepeatMode.Reverse),
         label = "brandScale",
     )
+    val showSantaHat = HolidayTheme.isActive()
     Box(
         modifier = Modifier
             .size(58.dp)
-            .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -210,6 +247,15 @@ private fun BrandLogo(onClick: () -> Unit) {
             modifier = Modifier.size(42.dp).scale(scale),
             contentScale = ContentScale.Fit,
         )
+        if (showSantaHat) {
+            SantaHatBadge(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 2.dp, top = 0.dp)
+                    .scale(scale),
+                size = 20.dp,
+            )
+        }
     }
 }
 
@@ -369,10 +415,10 @@ fun SleepCard(hours: Float, onHours: (Float) -> Unit) {
     val wake = 7 * 60 + 30
     val bed = wake - (hours * 60).roundToInt()
     val (status, statusColor) = when {
-        hours in 7f..9f -> "Sono ideal" to HealthFitColors.Accent
-        hours in 6f..10f -> "Quase na meta" to HealthFitColors.AccentSecondary
-        hours < 6f -> "Sono curto" to Color(0xFFFF6B6B)
-        else -> "Sono longo" to HealthFitColors.AccentSecondary
+        hours in 7f..9f -> "Sono ideal" to WellnessHealthIconStatus.Green.glowColor
+        hours in 6f..10f -> "Quase na meta" to WellnessHealthIconStatus.Yellow.glowColor
+        hours < 6f -> "Sono curto" to WellnessHealthIconStatus.Red.glowColor
+        else -> "Sono longo" to WellnessHealthIconStatus.Yellow.glowColor
     }
     Box(
         modifier = Modifier
@@ -623,6 +669,50 @@ private fun WaterQuick(label: String, onClick: () -> Unit, modifier: Modifier) {
             .clickable(onClick = onClick)
             .padding(vertical = 11.dp),
     )
+}
+
+@Composable
+private fun AppTourSparkleButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showLabel by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2600)
+            showLabel = !showLabel
+        }
+    }
+    Box(
+        modifier = modifier
+            .height(30.dp)
+            .clip(RoundedCornerShape(50))
+            .background(HealthFitColors.Accent.copy(alpha = if (showLabel) 0.22f else 0.38f))
+            .border(
+                1.dp,
+                HealthFitColors.Accent.copy(alpha = if (showLabel) 0.45f else 0.85f),
+                RoundedCornerShape(50),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (showLabel) {
+            Text(
+                "Tour",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+            )
+        } else {
+            Icon(
+                Icons.Filled.AutoAwesome,
+                contentDescription = "Tour do app",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
 }
 
 private fun greeting(name: String): String =
