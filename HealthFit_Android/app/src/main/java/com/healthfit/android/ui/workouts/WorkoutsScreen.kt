@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,7 +58,6 @@ private sealed interface WorkoutDest {
     data class MeditationSetup(val title: String, val subtitle: String) : WorkoutDest
     data object StudyFocus : WorkoutDest
     data object Fight : WorkoutDest
-    data object CrossFit : WorkoutDest
     data class Activity(
         val title: String,
         val detail: String,
@@ -69,6 +67,7 @@ private sealed interface WorkoutDest {
         val isStudyFocus: Boolean = false,
         val studyMinutes: Int = 0,
         val studyPriorities: List<StudyPriorityItem> = emptyList(),
+        val studyPrompts: List<String> = emptyList(),
     ) : WorkoutDest
     data class Finished(val session: com.healthfit.android.ui.home.FinishedWorkout) : WorkoutDest
 }
@@ -95,61 +94,17 @@ fun WorkoutsScreen(userId: String? = null) {
     val femaleCustom = remember { mutableStateListOf<WorkoutSheet>() }
     val context = LocalContext.current
     val watchOwned by PhoneWorkoutSync.watchOwned.collectAsState()
-    val pendingProgram by WorkoutHubNav.pendingProgramKey.collectAsState()
-    val pendingCardio by WorkoutHubNav.pendingCardioTab.collectAsState()
-
-    LaunchedEffect(pendingProgram) {
-        val key = WorkoutHubNav.consumePending() ?: return@LaunchedEffect
-        tab = 0
-        dest = WorkoutDest.Program(key)
-    }
-
-    LaunchedEffect(pendingCardio) {
-        if (!WorkoutHubNav.consumePendingCardio()) return@LaunchedEffect
-        dest = WorkoutDest.Browse
-        tab = 2
-    }
-
-    fun reloadAssistantSheets() {
-        val male = com.healthfit.android.ui.assistant.AssistantGeneratedWorkouts.forGender(context, female = false)
-        val female = com.healthfit.android.ui.assistant.AssistantGeneratedWorkouts.forGender(context, female = true)
-        maleCustom.clear()
-        femaleCustom.clear()
-        maleCustom.addAll(male)
-        femaleCustom.addAll(female)
-    }
-    LaunchedEffect(dest) {
-        if (dest is WorkoutDest.Browse || dest is WorkoutDest.Program) {
-            reloadAssistantSheets()
-        }
-    }
 
     // When the watch starts a workout and the phone isn't already in a live session, mirror it.
     LaunchedEffect(watchOwned?.title, watchOwned?.exercise, dest) {
         val owned = watchOwned ?: return@LaunchedEffect
         if (dest is WorkoutDest.Activity) return@LaunchedEffect
-        val isCrossFit = owned.title.contains("CrossFit", ignoreCase = true) ||
-            owned.exercise.contains("Crossfit", ignoreCase = true) ||
-            owned.exercise.contains("Hyrox", ignoreCase = true) ||
-            owned.sets.contains("AMRAP", ignoreCase = true) ||
-            owned.sets.contains("EMOM", ignoreCase = true) ||
-            owned.sets.contains("WOD", ignoreCase = true)
         dest = WorkoutDest.Activity(
-            title = if (isCrossFit) {
-                owned.title.ifBlank { "CrossFit — ${owned.exercise}" }
-            } else {
-                owned.exercise.ifBlank { owned.title }
-            },
-            detail = when {
-                isCrossFit -> "Watch · ${owned.sets.ifBlank { owned.title }}"
-                else -> "Watch · ${owned.title}"
-            },
-            cardio = owned.kind == WorkoutWearContract.KIND_CARDIO || isCrossFit,
-            cover = when {
-                isCrossFit && owned.exercise.contains("Hyrox", ignoreCase = true) ->
-                    R.drawable.crossfitcoverhyrox
-                isCrossFit -> R.drawable.crossfitcoverwod
-                owned.kind == WorkoutWearContract.KIND_MEDITATION -> R.drawable.meditacaocoverrespiracao
+            title = owned.exercise.ifBlank { owned.title },
+            detail = "Watch · ${owned.title}",
+            cardio = owned.kind == WorkoutWearContract.KIND_CARDIO,
+            cover = when (owned.kind) {
+                WorkoutWearContract.KIND_MEDITATION -> R.drawable.meditacaocoverrespiracao
                 else -> R.drawable.cardiocovercorrida
             },
         )
@@ -341,6 +296,7 @@ fun WorkoutsScreen(userId: String? = null) {
                         isStudyFocus = true,
                         studyMinutes = minutes,
                         studyPriorities = card.priorities,
+                        studyPrompts = card.sessionPrompts(StudyFocusBasePrompts),
                     )
                 },
             )
@@ -351,20 +307,6 @@ fun WorkoutsScreen(userId: String? = null) {
                 onBack = { dest = WorkoutDest.Browse },
                 onStart = { name, detail ->
                     dest = WorkoutDest.Activity("Luta — $name", detail, true, R.drawable.fightcoverluta)
-                },
-            )
-            return
-        }
-        WorkoutDest.CrossFit -> {
-            CrossFitHubScreen(
-                onBack = { dest = WorkoutDest.Browse },
-                onStart = { name, format, cover ->
-                    dest = WorkoutDest.Activity(
-                        title = "CrossFit — $name · $format",
-                        detail = crossFitCoachDetail(name, format),
-                        cardio = true,
-                        cover = cover,
-                    )
                 },
             )
             return
@@ -392,6 +334,7 @@ fun WorkoutsScreen(userId: String? = null) {
                     cardName = studyTitle,
                     minutes = current.studyMinutes.coerceAtLeast(1),
                     priorities = current.studyPriorities,
+                    prompts = current.studyPrompts,
                     onClose = { elapsed ->
                         runCatching {
                             com.healthfit.android.ui.assistant.AssistantNotifications.cancelStudyFocusReminders(context)
@@ -495,24 +438,16 @@ fun WorkoutsScreen(userId: String? = null) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
-        Text(stringResource(R.string.tab_workouts), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        Text("Treinos", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
         ChipRow(
-            labels = listOf(
-                stringResource(R.string.workout_strength),
-                stringResource(R.string.workout_home),
-                stringResource(R.string.workout_cardio),
-                stringResource(R.string.workout_meditation),
-            ),
+            labels = listOf("Musculação", "Treine em Casa", "Cardio", "Meditação"),
             selected = tab,
             onSelect = { tab = it },
         )
         Spacer(Modifier.height(14.dp))
         when (tab) {
-            0 -> StrengthTab(
-                onOpen = { dest = WorkoutDest.Program(it) },
-                onOpenCrossFit = { dest = WorkoutDest.CrossFit },
-            )
+            0 -> StrengthTab(onOpen = { dest = WorkoutDest.Program(it) })
             1 -> HomeTab(onOpen = { index -> dest = WorkoutDest.Detail("home", index) })
             2 -> CardioTab(onOpen = { title ->
                 dest = if (title == "Luta") WorkoutDest.Fight else WorkoutDest.CardioSetup(title)
@@ -532,10 +467,7 @@ fun WorkoutsScreen(userId: String? = null) {
 }
 
 @Composable
-private fun StrengthTab(
-    onOpen: (String) -> Unit,
-    onOpenCrossFit: () -> Unit,
-) {
+private fun StrengthTab(onOpen: (String) -> Unit) {
     HeroCard(
         title = "Treino em dupla / equipe",
         subtitle = "2 equipe(s) · chat para marcar treinos",
@@ -548,19 +480,19 @@ private fun StrengthTab(
         },
     )
     Spacer(Modifier.height(16.dp))
-    SectionLabel(stringResource(R.string.workout_pick_program))
+    SectionLabel("Escolha o programa")
     Spacer(Modifier.height(10.dp))
-    ProgramCard(stringResource(R.string.workout_male), stringResource(R.string.workout_male_sub), "${WorkoutCatalog.male.size} recomendados", "0 personalizados", R.drawable.workoutprogrammale) {
+    ProgramCard("MASCULINO", "Peito, costas, pernas e ombros", "${WorkoutCatalog.male.size} recomendados", "0 personalizados", R.drawable.workoutprogrammale) {
         onOpen("male")
     }
     Spacer(Modifier.height(10.dp))
-    ProgramCard(stringResource(R.string.workout_female), stringResource(R.string.workout_female_sub), "${WorkoutCatalog.female.size} recomendados", "0 personalizados", R.drawable.workoutprogramfemale) {
+    ProgramCard("FEMININO", "Glúteos, pernas, postura e core", "${WorkoutCatalog.female.size} recomendados", "0 personalizados", R.drawable.workoutprogramfemale) {
         onOpen("female")
     }
     Spacer(Modifier.height(10.dp))
     HeroCard(
         title = "MOBILIDADE",
-        subtitle = "2 tipos de alongamento com demos",
+        subtitle = "Aquecimento e pós-treino com demos",
         brush = Brush.linearGradient(listOf(Color(0xFF142030), Color(0xFF1A2838))),
         imageRes = R.drawable.workoutprogrammobility,
         eyebrow = "PARA MUSCULAÇÃO",
@@ -570,21 +502,6 @@ private fun StrengthTab(
             MetaRow(Icons.Filled.Star, "${WorkoutCatalog.mobility.size} fichas recomendadas", Color(0xFFFFD60A))
         },
         onClick = { onOpen("mobility") },
-    )
-    Spacer(Modifier.height(10.dp))
-    HeroCard(
-        title = "CrossFit",
-        subtitle = "WODs e Método Hyrox — metcon, estações e cronômetro no Watch",
-        brush = Brush.linearGradient(listOf(Color(0xFF3A1808), Color(0xFF1A1008))),
-        imageRes = R.drawable.crossfitcoverhub,
-        eyebrow = "FUNCIONAL · METCON",
-        eyebrowColor = Color(0xFFEB611F),
-        height = 180.dp,
-        footer = {
-            Spacer(Modifier.height(8.dp))
-            MetaRow(Icons.Filled.LocalFireDepartment, "2 trilhas · AMRAP · EMOM · Hyrox", Color(0xFFFF9A3C))
-        },
-        onClick = onOpenCrossFit,
     )
     Text(
         "Mobilidade ajuda a preparar articulações para agachamento, terra, supino e desenvolvimento.",
@@ -609,8 +526,6 @@ private fun ProgramCard(
         brush = Night,
         imageRes = imageRes,
         height = 168.dp,
-        bannerText = "Novos treinos liberados",
-        bannerColor = Color(0xFF2E9E94),
         onClick = onClick,
         footer = {
             Spacer(Modifier.height(8.dp))
@@ -624,10 +539,6 @@ private fun HomeTab(onOpen: (Int) -> Unit) {
     SectionLabel("Treinos com peso corporal — sem academia")
     Spacer(Modifier.height(10.dp))
     WorkoutCatalog.home.forEachIndexed { index, sheet ->
-        val isNewMethod = sheet.title.startsWith("Casa K") ||
-            sheet.title.startsWith("Casa L") ||
-            sheet.title.startsWith("Casa M") ||
-            sheet.title.startsWith("Casa N")
         HeroCard(
             title = sheet.title,
             subtitle = sheet.description,
@@ -635,10 +546,8 @@ private fun HomeTab(onOpen: (Int) -> Unit) {
             imageRes = R.drawable.workoutprogramhome,
             eyebrow = "TREINO EM CASA",
             height = 156.dp,
-            bannerText = if (isNewMethod) "Novos treinos liberados" else null,
-            bannerColor = Color(0xFF2E9E94),
             footer = {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(Modifier.height(6.dp))
                 MetaRow(Icons.Filled.Star, "${sheet.exercises.size} exercícios · ~${sheet.minutes} min", Color(0xFFFFD60A))
             },
             onClick = { onOpen(index) },
@@ -709,29 +618,6 @@ private fun MeditationTab(onOpen: (String, String) -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
     }
-}
-
-private fun crossFitCoachDetail(track: String, format: String): String {
-    val key = format.lowercase()
-    val tip = when {
-        key.startsWith("amrap") ->
-            "Máximo de rounds no tempo. Anote rounds + reps no final."
-        key.startsWith("emom") ->
-            "A cada minuto complete o bloco; o resto do minuto é descanso."
-        "for time" in key ->
-            "Complete o WOD o mais rápido possível e encerre ao terminar."
-        "chipper" in key ->
-            "Passe pela lista uma vez, na ordem — sem rounds."
-        track.contains("Hyrox", ignoreCase = true) && ("prova" in key || "simula" in key) ->
-            "Alterne corrida e as 8 estações no ritmo de prova."
-        track.contains("Hyrox", ignoreCase = true) && "estação" in key ->
-            "Foque técnica e volume em uma estação."
-        track.contains("Hyrox", ignoreCase = true) && "doubles" in key ->
-            "Revezamento em dupla com o cronômetro contínuo."
-        else ->
-            "Cronômetro de WOD — sem demonstração de exercício; foque no formato."
-    }
-    return "CrossFit · $format · $tip"
 }
 
 private fun cardioImage(title: String): Int = when (title) {

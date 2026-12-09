@@ -1,9 +1,12 @@
 package com.healthfit.android.ui.profile
 
+import com.healthfit.core.auth.PersonNamePolicy
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,13 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -33,29 +33,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import com.healthfit.core.billing.BillingGateway
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.healthfit.android.R
-import com.healthfit.android.core.AppLanguage
-import com.healthfit.android.core.AppLanguageStore
 import com.healthfit.android.ui.components.DarkCard
 import com.healthfit.designsystem.HealthFitColors
-import android.widget.Toast
 
 private val FieldColors
     @Composable get() = OutlinedTextFieldDefaults.colors(
@@ -70,14 +61,25 @@ private val FieldColors
 
 @Composable
 fun NicknameSection(name: String, onName: (String) -> Unit) {
+    val trimmed = name.trim()
+    val invalid = trimmed.isNotEmpty() && !PersonNamePolicy.isValid(trimmed)
     Text("Como você gostaria de ser chamado?", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     OutlinedTextField(
         value = name,
         onValueChange = onName,
         label = { Text("Seu apelido ou primeiro nome") },
         colors = FieldColors,
+        isError = invalid,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
     )
+    if (invalid) {
+        Text(
+            PersonNamePolicy.FailureMessage,
+            color = Color(0xFFFF6B6B),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
     Text(
         "Usado nas saudações, motivação e mensagens do app.",
         color = Color(0xFF8E989F),
@@ -115,10 +117,21 @@ fun LinkedProSection(
     Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
     Spacer(Modifier.height(8.dp))
     DarkCard {
-        Text(question, color = Color.White, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            YesNo("Não", !enabled) { onEnabled(false) }
-            YesNo("Sim", enabled) { onEnabled(true) }
+        Text(question, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(
+            "Toque para escolher",
+            color = Color(0xFF8E989F),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+        ) {
+            Box(Modifier.weight(1f)) { YesNo("Não", !enabled) { onEnabled(false) } }
+            Box(Modifier.weight(1f)) { YesNo("Sim", enabled) { onEnabled(true) } }
         }
         if (enabled) {
             OutlinedTextField(name, onName, label = { Text("Nome") }, colors = FieldColors, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -129,25 +142,32 @@ fun LinkedProSection(
 }
 
 @Composable
-fun HealthIconSection(healthy: Boolean) {
-    val tone = if (healthy) HealthFitColors.Accent else Color(0xFF8E989F)
+fun HealthIconSection(
+    status: com.healthfit.android.ui.home.WellnessHealthIconStatus,
+    detail: String,
+) {
+    val tone = status.glowColor
     Text("Ícone de Saúde", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
     Spacer(Modifier.height(8.dp))
     DarkCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                painter = painterResource(R.drawable.brandheart),
-                contentDescription = null,
-                modifier = Modifier.size(48.dp).clip(CircleShape),
-                contentScale = ContentScale.Fit,
-            )
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(if (healthy) "Ícone saudável" else "Complete sono e água", color = tone, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (healthy) "Parabéns, mantenha o foco em sua saúde" else "Registre o sono e a água de hoje para o ícone ficar verde.",
-                    color = Color(0xFFB7C0C8),
-                    fontSize = 13.sp,
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(tone.copy(alpha = 0.18f)),
                 )
+                Image(
+                    painter = painterResource(R.drawable.brandheart),
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(CircleShape),
+                    contentScale = ContentScale.Fit,
+                )
+            }
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(status.title, color = tone, fontWeight = FontWeight.SemiBold)
+                Text(detail, color = Color(0xFFB7C0C8), fontSize = 13.sp)
                 Text("O mesmo registro da tela inicial.", color = Color(0xFF8E989F), fontSize = 12.sp)
             }
         }
@@ -158,7 +178,7 @@ fun HealthIconSection(healthy: Boolean) {
 fun SleepWaterProfileSection(hours: Float, onHours: (Float) -> Unit, weightKg: String) {
     val kg = weightKg.toFloatOrNull() ?: 92f
     val waterMl = (kg * 35f).toInt()
-    Text(stringResource(R.string.profile_sleep_hydration), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
+    Text("Sono e Hidratação", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
     Spacer(Modifier.height(8.dp))
     DarkCard {
         Text("Horas de sono (hoje)", color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -231,113 +251,28 @@ fun RestTimerSection(
 }
 
 @Composable
-fun CompactLanguagePicker() {
-    val context = LocalContext.current
-    val selected by AppLanguageStore.language.collectAsState()
-    var expanded by remember { mutableStateOf(false) }
-
-    DarkCard {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(selected.menuLabel, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Icon(
-                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = if (expanded) {
-                    stringResource(R.string.action_collapse)
-                } else {
-                    stringResource(R.string.action_expand)
-                },
-                tint = HealthFitColors.TextSecondary,
-            )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(Modifier.padding(top = 4.dp)) {
-                AppLanguage.entries.forEach { language ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                AppLanguageStore.set(context, language)
-                                expanded = false
-                            }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(language.menuLabel, color = Color.White, modifier = Modifier.weight(1f))
-                        if (language == selected) {
-                            Icon(Icons.Filled.Check, contentDescription = null, tint = HealthFitColors.Accent)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun LanguageSection(
-    selected: AppLanguage,
-    onSelect: (AppLanguage) -> Unit = {},
-) {
-    val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
-
-    Text(
-        stringResource(R.string.settings_language),
-        color = Color.White,
-        fontSize = 22.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 16.dp),
-    )
+fun LanguageSection(selected: String, onSelect: (String) -> Unit) {
+    Text("Idioma", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp))
     Spacer(Modifier.height(8.dp))
     DarkCard {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(selected.menuLabel, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Icon(
-                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = if (expanded) {
-                    stringResource(R.string.action_collapse)
-                } else {
-                    stringResource(R.string.action_expand)
-                },
-                tint = HealthFitColors.TextSecondary,
-            )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(Modifier.padding(top = 4.dp)) {
-                AppLanguage.entries.forEach { language ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onSelect(language)
-                                AppLanguageStore.set(context, language)
-                                expanded = false
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.language_changed, language.nativeName),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(language.menuLabel, color = Color.White, modifier = Modifier.weight(1f))
-                        if (language == selected) {
-                            Icon(Icons.Filled.Check, contentDescription = null, tint = HealthFitColors.Accent)
-                        }
-                    }
+        listOf(
+            "🇧🇷 Português",
+            "🇺🇸 English",
+            "🇪🇸 Español",
+            "🇫🇷 Français",
+            "🇩🇪 Deutsch",
+            "🇮🇹 Italiano",
+        ).forEach { language ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(language) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(language, color = Color.White, modifier = Modifier.weight(1f))
+                if (language == selected) {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = HealthFitColors.Accent)
                 }
             }
         }
@@ -345,104 +280,46 @@ fun LanguageSection(
 }
 
 @Composable
-fun PlanPage(
-    billingGateway: BillingGateway,
-    onPlanName: (String) -> Unit,
-    onBack: () -> Unit,
-) {
-    val context = LocalContext.current
-    val activeId by billingGateway.activeProductId.collectAsState()
-    val products by billingGateway.products.collectAsState()
-    var yearly by remember { mutableStateOf(false) }
-    val period = if (yearly) "Anual" else "Mensal"
-    val activeName = BillingGateway.PLANS.firstOrNull { it.productId == activeId }?.name ?: "Gratuito"
+fun PlanPage(current: String, onSelect: (String) -> Unit, onBack: () -> Unit) {
+    val plans = listOf(
+        "Gratuito" to "R$ 0",
+        "Básico" to "R$ 9,90/mês",
+        "Fit" to "R$ 12,90/mês",
+        "IA Plus" to "R$ 19,90/mês",
+        "Completo" to "R$ 24,90/mês",
+    )
     PageColumn(onBack) {
         Text("Meu plano", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Plano atual: $activeName. A cobrança é feita pela Google Play e renova até você cancelar.",
-            color = Color(0xFFB7C0C8),
-            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false to "Mensal", true to "Anual").forEach { (isYear, label) ->
-                Text(
-                    label,
-                    color = if (yearly == isYear) Color.Black else Color.White,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (yearly == isYear) HealthFitColors.Accent else Color(0xFF243033))
-                        .clickable { yearly = isYear }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
+        plans.forEach { (name, price) ->
+            val selected = name == current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) HealthFitColors.Accent else HealthFitColors.CardBackground)
+                    .clickable { onSelect(name) }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(name, color = if (selected) Color.Black else Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(price, color = if (selected) Color.Black else Color(0xFFB7C0C8))
             }
         }
-        PlanRow("Gratuito", "R$ 0", selected = activeId == null) {
-            onPlanName("Gratuito")
-        }
-        BillingGateway.PLANS.filter { it.period == period }.forEach { offer ->
-            val price = billingGateway.formattedPrice(offer.productId) ?: offer.referencePrice
-            PlanRow(offer.name, price, selected = activeId == offer.productId) {
-                val activity = context as? android.app.Activity
-                val started = activity != null && billingGateway.launchPurchase(activity, offer.productId)
-                if (started) onPlanName(offer.name)
-            }
-        }
-        Text(
-            if (products.isEmpty()) {
-                "Se o botão não abrir a Play, a assinatura ainda está sendo ativada na loja. O app gratuito continua disponível."
-            } else {
-                "Toque em um plano para assinar. Cancele quando quiser em Assinaturas do Google Play."
-            },
-            color = Color(0xFF8E989F),
-            fontSize = 12.sp,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        Text(
-            "Restaurar compras",
-            color = HealthFitColors.Accent,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .padding(top = 12.dp)
-                .clickable { billingGateway.restorePurchases() },
-        )
-    }
-}
-
-@Composable
-private fun PlanRow(name: String, price: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) HealthFitColors.Accent else Color(0xFF243033))
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(name, color = if (selected) Color.Black else Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text(price, color = if (selected) Color.Black else Color.White)
     }
 }
 
 @Composable
 fun MeasuresPage(values: MutableMap<String, String>, onBack: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val groups = listOf(
         "Superior" to listOf("Pescoço", "Ombros", "Peito", "Braço direito", "Braço esquerdo"),
         "Tronco" to listOf("Cintura", "Abdômen", "Quadril"),
         "Inferior" to listOf("Coxa direita", "Coxa esquerda", "Panturrilha direita", "Panturrilha esquerda"),
     )
-    PageColumn(
-        onBack = {
-            BodyMeasurementsStore.saveCurrent(context, values)
-            onBack()
-        },
-    ) {
+    PageColumn(onBack) {
         Text("Medidas corporais", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text(
-            "Digite as circunferências em centímetros. Campos vazios não entram no relatório. O comparativo de Evolução Corporal usa essas medidas após 30 dias.",
+            "Digite as circunferências em centímetros. Campos vazios não entram no relatório.",
             color = Color(0xFFB7C0C8),
         )
         groups.forEach { (title, fields) ->
@@ -457,42 +334,14 @@ fun MeasuresPage(values: MutableMap<String, String>, onBack: () -> Unit) {
                 )
             }
         }
-        Text(
-            "Salvar medidas",
-            color = Color.Black,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .padding(top = 16.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(HealthFitColors.Accent)
-                .clickable {
-                    BodyMeasurementsStore.saveCurrent(context, values)
-                    onBack()
-                }
-                .padding(vertical = 12.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
     }
 }
 
 @Composable
-fun InfoPage(title: String, body: String, onBack: () -> Unit, url: String? = null) {
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+fun InfoPage(title: String, body: String, onBack: () -> Unit) {
     PageColumn(onBack) {
         Text(title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text(body, color = Color(0xFFD5DDE3), modifier = Modifier.padding(top = 8.dp))
-        if (!url.isNullOrBlank()) {
-            Text(
-                "Abrir página completa",
-                color = HealthFitColors.Accent,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .padding(top = 16.dp)
-                    .clickable { runCatching { uriHandler.openUri(url) } },
-            )
-            Text(url, color = Color(0xFF8E989F), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-        }
     }
 }
 
@@ -504,7 +353,7 @@ private fun PageColumn(onBack: () -> Unit, content: @Composable () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
-        Text(stringResource(R.string.common_back), color = HealthFitColors.Accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onBack))
+        Text("Voltar", color = HealthFitColors.Accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onBack))
         Spacer(Modifier.height(12.dp))
         content()
     }
@@ -512,15 +361,34 @@ private fun PageColumn(onBack: () -> Unit, content: @Composable () -> Unit) {
 
 @Composable
 private fun YesNo(label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
     Text(
         label,
-        color = if (selected) Color.Black else Color.White,
-        fontWeight = FontWeight.SemiBold,
+        color = if (selected) Color.Black else Color.White.copy(alpha = 0.92f),
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.sp,
+        textAlign = TextAlign.Center,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) HealthFitColors.Accent else Color(0xFF2A3138))
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) {
+                    Brush.horizontalGradient(
+                        listOf(HealthFitColors.Accent, Color(0xFF6CFFB0)),
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF1A2228), Color(0xFF232B32)),
+                    )
+                },
+            )
+            .border(
+                width = if (selected) 0.dp else 1.dp,
+                color = if (selected) Color.Transparent else Color.White.copy(alpha = 0.12f),
+                shape = shape,
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(vertical = 14.dp),
     )
 }
 

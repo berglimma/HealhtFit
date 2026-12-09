@@ -768,9 +768,11 @@ object AssistantTopicEngine {
                 • Fotos são opcionais e privadas — só você pode ver ou acessar.
                 • O relatório principal usa as medidas corporais do Perfil.
                 • Após 30 dias, registre uma nova avaliação (com ou sem fotos).
-                • Os PDFs das últimas 4 avaliações ficam neste aparelho.
+                • Os PDFs das avaliações ficam salvos na sua conta.
 
-                Abra **Perfil → Evolução Corporal** para o ciclo de 30 dias e **Perfil → Medidas Corporais** para circunferências.
+                Ainda não há comparativo detalhado de medidas no Android — preencha e acompanhe em **Perfil → Medidas Corporais**.
+
+                Abra Perfil para registrar medidas e acompanhar sua evolução.
                 """.trimIndent()
             },
         ),
@@ -784,9 +786,15 @@ object AssistantTopicEngine {
                 "ficha personalizada", "treino pelo assistente", "sugestao de treino",
             ),
             respond = {
-                // O fluxo interativo é tratado em AssistantScreen (montar treino).
                 """
-                Digite **montar treino** (ou toque na sugestão) para começarmos: perfil masculino/feminino, casa ou academia, se já treina e o foco. A ficha aparece em **Treinos → Personalizados**.
+                Posso orientar um treino para quem não tem personal.
+
+                Abra a aba **Treinos** e escolha:
+                • Musculação (métodos e fichas A/B/C)
+                • Treine em Casa (peso corporal, fichas A–F)
+                • Cardio ou Meditação
+
+                Sem personal, comece por 3 dias: empurrar, puxar e pernas — ou full body em casa.
 
                 $WorkoutProfessionalDisclaimer
 

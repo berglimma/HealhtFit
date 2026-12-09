@@ -12,7 +12,7 @@ object AssistantEngine {
 
     val suggestions = listOf(
         "Montar cardápio personalizado",
-        "Montar treino",
+        "Montar treino sem personal",
         "Treino em casa funciona?",
         "Como treinar em casa sem equipamento?",
         "Qual é meu IMC?",

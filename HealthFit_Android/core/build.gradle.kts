@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.healthfit.core"
-    compileSdk = 36
+    compileSdk = 35
 
     defaultConfig {
         minSdk = 28

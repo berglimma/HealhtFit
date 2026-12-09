@@ -2,7 +2,6 @@ package com.healthfit.android
 
 import android.app.Application
 import com.google.firebase.FirebaseApp
-import com.healthfit.android.core.AppLanguageStore
 import com.healthfit.android.ui.assistant.AssistantNotifications
 import com.healthfit.android.workout.PhoneWorkoutSync
 import com.healthfit.core.auth.AuthRepository
@@ -25,7 +24,6 @@ class HealthFitApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        AppLanguageStore.init(this)
         val firebaseReady = runCatching { FirebaseApp.initializeApp(this) }.isSuccess &&
             FirebaseApp.getApps(this).isNotEmpty()
 
@@ -41,5 +39,6 @@ class HealthFitApp : Application() {
         // Device may still be CE-locked at process start — never crash the app here.
         runCatching { AssistantNotifications.rescheduleFromStorage(this) }
         runCatching { PhoneWorkoutSync.start(this) }
+        runCatching { HolidayLauncherIcon.sync(this) }
     }
 }

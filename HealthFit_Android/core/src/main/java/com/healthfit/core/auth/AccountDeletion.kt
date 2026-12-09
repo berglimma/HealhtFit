@@ -1,100 +1,138 @@
 package com.healthfit.core.auth
 
+import android.content.Context
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.FirebaseStorage
-import com.healthfit.core.coach.AppConfigAndroid
 import kotlinx.coroutines.tasks.await
 
 /**
- * Same deletion order as iOS `AuthService.deleteRemoteData`: the signed-in user's
- * own documents only. Does not deploy rules or change documents other clients own,
- * except the Pulse follows/blocks and Duo invites that iOS already removes for this uid.
+ * Deletes the signed-in Firebase Auth user and their user-owned cloud docs.
+ *
+ * Safety for shared iOS/Android Firebase:
+ * - Only touches `users/{uid}/**`, `userDirectory/{uid}`, and invites sent by this uid.
+ * - Does **not** deploy/change rules, Functions, or other users' documents.
+ * - Best-effort on optional collections so a missing path never blocks Auth deletion.
  */
 object AccountDeletion {
-    suspend fun deleteCurrentAccount(password: String?): Result<Unit> = runCatching {
-        if (!AppConfigAndroid.isFirebaseReady()) {
-            error("Firebase não está configurado neste aparelho.")
+
+    /** Subcollections under `users/{uid}` that iOS already owns. */
+    private val userSubcollections = listOf(
+        "workoutSessions",
+        "workoutSheets",
+        "dailyWellness",
+        "wellnessMeta",
+        "mealPlan",
+        "mealPhotoAnalyses",
+        "bodyEvolutionEvaluations",
+        "bodyEvolutionMeta",
+        "duoMemberships",
+        "duoPendingInvites",
+        "duoNotifications",
+        "duoReadCursors",
+        "duoJoinAccess",
+        "settings",
+        "bikeMeta",
+        "climbingGear",
+        "activeWorkout",
+    )
+
+    data class Result(
+        val success: Boolean,
+        val message: String? = null,
+        val needsReauth: Boolean = false,
+    )
+
+    suspend fun deleteAccount(
+        context: Context,
+        password: String?,
+    ): Result {
+        clearLocalAppData(context)
+
+        val auth = runCatching { FirebaseAuth.getInstance() }.getOrNull()
+        val user = auth?.currentUser
+        if (auth == null || user == null) {
+            // Offline / already signed out — local wipe is enough for Play policy.
+            return Result(success = true)
         }
-        val auth = FirebaseAuth.getInstance()
-        val user = auth.currentUser ?: error("Nenhuma conta ativa encontrada.")
+
         val uid = user.uid
-        val email = user.email.orEmpty()
-        val usesPassword = user.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
-        if (usesPassword) {
-            if (password.isNullOrBlank() || email.isBlank()) {
-                error("Digite a senha da conta para confirmar a exclusão.")
+        try {
+            val email = user.email
+            if (!password.isNullOrBlank() && !email.isNullOrBlank()) {
+                val credential = EmailAuthProvider.getCredential(email, password)
+                user.reauthenticate(credential).await()
             }
-            val credential = EmailAuthProvider.getCredential(email, password)
-            user.reauthenticate(credential).await()
+
+            deleteRemoteUserData(uid)
+            user.delete().await()
+            auth.signOut()
+            return Result(success = true)
+        } catch (e: FirebaseAuthRecentLoginRequiredException) {
+            return Result(
+                success = false,
+                needsReauth = true,
+                message = "Confirme a senha da conta para excluir.",
+            )
+        } catch (e: Exception) {
+            return Result(
+                success = false,
+                message = e.message?.takeIf { it.isNotBlank() }
+                    ?: "Não foi possível excluir a conta. Tente novamente.",
+            )
         }
-        deleteRemoteData(uid)
-        user.delete().await()
     }
 
-    private suspend fun deleteRemoteData(uid: String) {
-        val db = FirebaseFirestore.getInstance()
-        val user = db.collection("users").document(uid)
-        val subcollections = listOf(
-            "bodyEvolutionEvaluations",
-            "bodyEvolutionMeta",
-            "dailyWellness",
-            "wellnessMeta",
-            "mealPlan",
-            "mealPhotoAnalyses",
-            "workoutSessions",
-            "workoutSheets",
-            "duoMemberships",
-            "duoPendingInvites",
-            "duoNotifications",
-            "duoReadCursors",
-            "settings",
-            "bikeMeta",
-            "climbingGear",
-            "activeWorkout",
-            "coachMemberships",
-            "coachInterestMessages",
-            "fcmTokens",
-        )
-        for (name in subcollections) {
-            deleteCollection(user.collection(name))
+    private suspend fun deleteRemoteUserData(uid: String) {
+        val db = runCatching { FirebaseFirestore.getInstance() }.getOrNull() ?: return
+        val userDoc = db.collection("users").document(uid)
+
+        for (name in userSubcollections) {
+            runCatching { deleteCollection(userDoc.collection(name)) }
         }
-        deleteWhere(db.collection("duoInvites"), "fromUid", uid)
-        deleteWhere(db.collection("pulsePosts"), "authorId", uid)
-        deleteWhere(db.collection("pulseStories"), "authorId", uid)
-        deleteWhere(db.collection("pulseFollows"), "fromUserId", uid)
-        deleteWhere(db.collection("pulseFollows"), "toUserId", uid)
-        deleteWhere(db.collection("pulseBlocks"), "blockerId", uid)
-        runCatching { db.collection("pulseProfiles").document(uid).delete().await() }
+        runCatching { userDoc.delete().await() }
         runCatching { db.collection("userDirectory").document(uid).delete().await() }
-        runCatching { db.collection("coachProfiles").document(uid).delete().await() }
-        runCatching { user.delete().await() }
-        val storage = FirebaseStorage.getInstance().reference
-        runCatching { storage.child("users/$uid/profile/avatar.jpg").delete().await() }
-        runCatching { storage.child("users/$uid/profile/background.jpg").delete().await() }
-    }
-
-    private suspend fun deleteCollection(collection: CollectionReference) {
         runCatching {
-            val snap = collection.limit(200).get().await()
-            for (doc in snap.documents) {
-                runCatching { doc.reference.delete().await() }
+            val sent = db.collection("duoInvites").whereEqualTo("fromUid", uid).get().await()
+            for (doc in sent.documents) {
+                doc.reference.delete().await()
             }
         }
     }
 
-    private suspend fun deleteWhere(
-        collection: CollectionReference,
-        field: String,
-        uid: String,
+    private suspend fun deleteCollection(
+        collection: com.google.firebase.firestore.CollectionReference,
+        pageSize: Long = 80,
     ) {
-        runCatching {
-            val snap = collection.whereEqualTo(field, uid).limit(80).get().await()
+        while (true) {
+            val snap = collection.limit(pageSize).get().await()
+            if (snap.isEmpty) break
             for (doc in snap.documents) {
-                runCatching { doc.reference.delete().await() }
+                doc.reference.delete().await()
             }
+            if (snap.size() < pageSize) break
+        }
+    }
+
+    private fun clearLocalAppData(context: Context) {
+        runCatching {
+            val prefs = context.getSharedPreferences("healthfit_prefs", Context.MODE_PRIVATE)
+            prefs.edit().clear().apply()
+        }
+        runCatching {
+            context.getSharedPreferences("healthfit", Context.MODE_PRIVATE).edit().clear().apply()
+        }
+        runCatching {
+            val profileDir = java.io.File(context.filesDir, "profile")
+            if (profileDir.exists()) profileDir.deleteRecursively()
+        }
+        runCatching {
+            // Display name / constancy / local wellness keys often live in default prefs.
+            context.getSharedPreferences(
+                context.packageName + "_preferences",
+                Context.MODE_PRIVATE,
+            ).edit().clear().apply()
         }
     }
 }

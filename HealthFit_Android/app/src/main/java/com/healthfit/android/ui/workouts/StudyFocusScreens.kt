@@ -403,11 +403,26 @@ fun StudyFocusHubScreen(
     }
 }
 
+/** Prompts base iguais ao iOS (MeditationModels · Foco em Estudo). */
+val StudyFocusBasePrompts = listOf(
+    "Silencie o celular e afaste o que não for estudo.",
+    "Defina a prioridade #1 desta sessão e mantenha-a à vista.",
+    "Respire fundo: inspire 4, expire 6 — mente pronta.",
+    "Trabalhe só na tarefa atual. Uma coisa de cada vez.",
+    "Se a mente divagar, anote o pensamento e volte ao estudo.",
+    "Mantenha postura ereta e ombros relaxados.",
+    "Revise mentalmente o que já avançou nesta sessão.",
+    "Próxima prioridade: foque com a mesma intensidade.",
+    "Hidrate-se e continue — o foco é um músculo.",
+    "Encerre revisando o que concluiu. Bom trabalho.",
+)
+
 @Composable
 fun StudyFocusLiveScreen(
     cardName: String,
     minutes: Int,
     priorities: List<StudyPriorityItem>,
+    prompts: List<String> = emptyList(),
     onClose: (elapsedSeconds: Int) -> Unit,
 ) {
     val context = LocalContext.current
@@ -426,6 +441,18 @@ fun StudyFocusLiveScreen(
             }
         }
     }
+    val sessionPrompts = remember(prompts, priorities) {
+        val card = StudyFocusCard(name = cardName, priorities = priorities)
+        prompts.ifEmpty { card.sessionPrompts(StudyFocusBasePrompts) }
+    }
+    val promptIndex = remember(elapsed, sessionPrompts, targetSeconds) {
+        if (sessionPrompts.isEmpty()) 0
+        else {
+            val interval = (targetSeconds / sessionPrompts.size).coerceAtLeast(1)
+            (elapsed / interval).coerceAtMost(sessionPrompts.lastIndex)
+        }
+    }
+    val currentPrompt = sessionPrompts.getOrNull(promptIndex).orEmpty()
 
     fun finishSession(seconds: Int = elapsed) {
         if (closing) return
@@ -515,7 +542,43 @@ fun StudyFocusLiveScreen(
                 size = 200.dp,
             )
         }
-        if (ordered.isNotEmpty()) {
+        if (currentPrompt.isNotBlank()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF1A2230), HealthFitColors.CardBackground),
+                        ),
+                    )
+                    .border(1.dp, StudyAccent.copy(alpha = 0.32f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "Etapa ${promptIndex + 1} de ${sessionPrompts.size}",
+                    color = StudyAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(StudyAccent.copy(alpha = 0.14f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Text(
+                    currentPrompt,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 21.sp,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        } else if (ordered.isNotEmpty()) {
             Text(
                 ordered.take(2).joinToString(" · ") { it.title },
                 color = HealthFitColors.TextSecondary,

@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
-import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,17 +17,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,42 +44,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import com.google.firebase.auth.FirebaseAuth
 import com.healthfit.android.R
-import com.healthfit.android.ui.components.GradientButton
-import com.healthfit.android.ui.pulse.PulseStore
-import com.healthfit.core.pulse.PulseWorkoutMeta
 import com.healthfit.designsystem.HealthFitColors
 import java.io.File
 import java.text.SimpleDateFormat
-import java.time.YearMonth
 import java.util.Calendar
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun ConstancyCard(onOpen: () -> Unit) {
@@ -157,7 +137,7 @@ fun ConstancyCard(onOpen: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.CalendarMonth, null, tint = HealthFitColors.Accent, modifier = Modifier.size(16.dp))
                     Text(
-                        stringResource(R.string.home_constancy_calendar),
+                        "CALENDÁRIO",
                         color = HealthFitColors.Accent,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -165,14 +145,14 @@ fun ConstancyCard(onOpen: () -> Unit) {
                     )
                 }
                 Text(
-                    stringResource(R.string.home_constancy),
+                    "Constância",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
                     modifier = Modifier.padding(top = 6.dp),
                 )
                 Text(
-                    stringResource(R.string.home_constancy_subtitle, summary),
+                    "Calendário de treinos · $summary",
                     color = Color.White.copy(alpha = 0.88f),
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 4.dp),
@@ -211,17 +191,12 @@ fun ConstancyCard(onOpen: () -> Unit) {
 
 @Composable
 fun ConstancyCalendarScreen(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
     val context = LocalContext.current
     val locale = Locale("pt", "BR")
     var visible by remember { mutableStateOf(Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }) }
     var selectedDay by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
-    var makingVideo by remember { mutableStateOf(false) }
-    var retrospective by remember { mutableStateOf<MonthlyRetrospective.Video?>(null) }
-    val scope = rememberCoroutineScope()
-    BackHandler {
-        if (retrospective != null) retrospective = null else onBack()
-    }
 
     val year = visible.get(Calendar.YEAR)
     val month = visible.get(Calendar.MONTH)
@@ -291,35 +266,6 @@ fun ConstancyCalendarScreen(onBack: () -> Unit) {
                     ),
             )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Text(
-                if (makingVideo) "…" else "Gerar Retrospectiva Mensal",
-                color = HealthFitColors.Accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(HealthFitColors.Accent.copy(alpha = 0.14f))
-                    .clickable(enabled = !makingVideo) {
-                        val nowMonth = YearMonth.now()
-                        val visibleMonth = YearMonth.of(year, month + 1)
-                        val target = if (visibleMonth <= nowMonth) visibleMonth else nowMonth.minusMonths(1)
-                        makingVideo = true
-                        scope.launch {
-                            val ready = runCatching {
-                                withContext(Dispatchers.IO) { MonthlyRetrospective.render(context, target) }
-                            }
-                            makingVideo = false
-                            ready.onSuccess { retrospective = it }
-                                .onFailure { error ->
-                                    android.util.Log.e("HealthFitVideo", "Retrospectiva", error)
-                                    Toast.makeText(context, "Não foi possível montar o vídeo", Toast.LENGTH_SHORT).show()
-                                }
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
 
         Spacer(Modifier.height(12.dp))
         WeekdayHeader()
@@ -346,166 +292,11 @@ fun ConstancyCalendarScreen(onBack: () -> Unit) {
                 onPhotoChanged = { tick++ },
             )
         } ?: Text(
-            "Toque em um dia passado para ver o treino ou marcar descanso.",
+            "Toque em um dia com treino ou descanso para ver detalhes.",
             color = HealthFitColors.TextSecondary,
             fontSize = 12.sp,
         )
         Spacer(Modifier.height(28.dp))
-    }
-    retrospective?.let { video ->
-        Dialog(
-            onDismissRequest = { retrospective = null },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            var shareStatus by remember(video.file.absolutePath) { mutableStateOf("Toque em uma ação para confirmar.") }
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Fechar",
-                        color = HealthFitColors.Accent,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { retrospective = null }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                    )
-                    Text(
-                        "Retrospectiva",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.size(64.dp))
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .heightIn(min = 160.dp)
-                        .padding(horizontal = 28.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clipToBounds()
-                        .background(Color(0xFF0E1113)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            VideoView(ctx).apply {
-                                setVideoPath(video.file.absolutePath)
-                                setOnPreparedListener { player ->
-                                    player.isLooping = true
-                                    start()
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .aspectRatio(9f / 16f, matchHeightConstraintsFirst = true),
-                    )
-                }
-                Text(
-                    video.monthLabel,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    shareStatus,
-                    color = HealthFitColors.Accent,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
-                )
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GradientButton(text = "Salvar na galeria", onClick = {
-                        val saved = runCatching {
-                            SharePublisher.saveVideo(context, video.file, "HealthFit-Retrospectiva")
-                        }
-                        shareStatus = if (saved.isSuccess) {
-                            "Salvo na galeria."
-                        } else {
-                            "Não foi salvo na galeria."
-                        }
-                    })
-                    GradientButton(text = "Publicar no Pulse", onClick = {
-                        shareStatus = "Publicando no Pulse…"
-                        scope.launch {
-                            val published = runCatching {
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    video.file,
-                                )
-                                val user = FirebaseAuth.getInstance().currentUser
-                                withContext(Dispatchers.IO) {
-                                    PulseStore(context).addVideoPost(
-                                        authorId = user?.uid ?: "local",
-                                        authorName = user?.displayName?.ifBlank { null } ?: "Atleta",
-                                        authorCountryCode = "BR",
-                                        caption = "Retrospectiva HealthFit de ${video.monthLabel}. Superação para ${video.nextMonthLabel}.",
-                                        videoUri = uri,
-                                        community = "musculacao",
-                                        workoutMeta = PulseWorkoutMeta(modality = "Retrospectiva"),
-                                        maxSeconds = 75.5,
-                                    )
-                                }
-                            }
-                            shareStatus = if (published.isSuccess) {
-                                "Publicado no Pulse."
-                            } else {
-                                "Não foi publicado no Pulse."
-                            }
-                        }
-                    })
-                    GradientButton(text = "WhatsApp", onClick = {
-                        val sent = runCatching {
-                            SharePublisher.post(context, video.file, "video/mp4", SharePublisher.Target.WhatsAppStatus)
-                        }
-                        shareStatus = if (sent.isSuccess) {
-                            "Publicado no WhatsApp."
-                        } else {
-                            "Não foi publicado no WhatsApp."
-                        }
-                    })
-                    GradientButton(text = "Instagram Stories", onClick = {
-                        val sent = runCatching {
-                            SharePublisher.post(context, video.file, "video/mp4", SharePublisher.Target.InstagramStories)
-                        }
-                        shareStatus = if (sent.isSuccess) {
-                            "Publicado no Instagram Stories."
-                        } else {
-                            "Não foi publicado no Instagram Stories."
-                        }
-                    })
-                }
-            }
-        }
     }
 }
 
@@ -553,6 +344,9 @@ private fun MonthGrid(
                             val selected = key == selectedDay
                             DayCell(
                                 dayNumber = key.takeLast(2).toIntOrNull() ?: 1,
+                                santaHat = HolidayTheme.isChristmasDay(
+                                    java.time.LocalDate.of(year, month + 1, key.takeLast(2).toIntOrNull() ?: 1),
+                                ),
                                 trained = trained,
                                 rest = rest,
                                 photoPath = photo,
@@ -571,6 +365,7 @@ private fun MonthGrid(
 @Composable
 private fun DayCell(
     dayNumber: Int,
+    santaHat: Boolean = false,
     trained: Boolean,
     rest: Boolean,
     photoPath: String?,
@@ -617,6 +412,13 @@ private fun DayCell(
                 modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+        }
+        if (santaHat) {
+            Text(
+                "🎅",
+                fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp),
+            )
         }
         Text(
             "$dayNumber",
@@ -802,25 +604,15 @@ private fun DayDetail(
                 }
                 .padding(vertical = 8.dp),
         )
-        val todayKey = ConstancyStore.dayKey()
-        if (dayKey <= todayKey) {
-            Text(
-                if (rest) "Remover descanso" else "Marcar como descanso",
-                color = HealthFitColors.Accent,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onRestToggle(!rest) }
-                    .padding(vertical = 8.dp),
-            )
-        } else {
-            Text(
-                "Dias futuros ainda não podem ser descanso.",
-                color = HealthFitColors.TextSecondary,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
+        Text(
+            if (rest) "Remover descanso" else "Marcar como descanso",
+            color = HealthFitColors.Accent,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { onRestToggle(!rest) }
+                .padding(vertical = 8.dp),
+        )
     }
 }
 

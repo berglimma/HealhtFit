@@ -53,7 +53,15 @@ import kotlinx.coroutines.delay
 private data class WelcomeSlide(val label: String, val icon: ImageVector)
 
 @Composable
-fun WelcomeLoadingScreen(name: String, onFinished: () -> Unit) {
+fun WelcomeLoadingScreen(
+    name: String,
+    sleepHours: Float = 7f,
+    waterMl: Int = 0,
+    waterGoalMl: Int = 2000,
+    healthIconStatus: WellnessHealthIconStatus = WellnessHealthIconStatus.Yellow,
+    onFinished: () -> Unit,
+) {
+    val glow = healthIconStatus.glowColor
     val first = name.substringBefore(' ').ifBlank { "Berg" }
     val slides = listOf(
         WelcomeSlide("Treino", Icons.Filled.FitnessCenter),
@@ -92,7 +100,7 @@ fun WelcomeLoadingScreen(name: String, onFinished: () -> Unit) {
                 .height(420.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(HealthFitColors.Accent.copy(alpha = 0.22f), Color.Transparent),
+                        listOf(glow.copy(alpha = 0.22f), Color.Transparent),
                     ),
                 ),
         )
@@ -108,15 +116,15 @@ fun WelcomeLoadingScreen(name: String, onFinished: () -> Unit) {
                     modifier = Modifier
                         .size(128.dp)
                         .clip(CircleShape)
-                        .background(HealthFitColors.Accent.copy(alpha = 0.16f)),
+                        .background(glow.copy(alpha = 0.16f)),
                 )
                 Canvas(Modifier.size(128.dp)) {
                     drawCircle(
-                        color = HealthFitColors.Accent.copy(alpha = 0.55f),
+                        color = glow.copy(alpha = 0.55f),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()),
                     )
                 }
-                Icon(slides[slide].icon, contentDescription = null, tint = HealthFitColors.Accent, modifier = Modifier.size(52.dp))
+                Icon(slides[slide].icon, contentDescription = null, tint = glow, modifier = Modifier.size(52.dp))
             }
             Text(slides[slide].label, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
@@ -125,7 +133,7 @@ fun WelcomeLoadingScreen(name: String, onFinished: () -> Unit) {
                         modifier = Modifier
                             .size(width = if (index == slide) 18.dp else 8.dp, height = 8.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (index == slide) HealthFitColors.Accent else Color.White.copy(alpha = 0.28f)),
+                            .background(if (index == slide) glow else Color.White.copy(alpha = 0.28f)),
                     )
                 }
             }
@@ -146,7 +154,7 @@ fun WelcomeLoadingScreen(name: String, onFinished: () -> Unit) {
             )
             Text(
                 "Sono e água em dia — ótimo cuidado. Agora escolha o próximo passo.",
-                color = HealthFitColors.Accent,
+                color = glow,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 14.dp),
@@ -155,7 +163,7 @@ fun WelcomeLoadingScreen(name: String, onFinished: () -> Unit) {
             LinearProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)),
-                color = HealthFitColors.Accent,
+                color = glow,
                 trackColor = Color.White.copy(alpha = 0.12f),
                 strokeCap = StrokeCap.Round,
             )
@@ -163,3 +171,4 @@ fun WelcomeLoadingScreen(name: String, onFinished: () -> Unit) {
         }
     }
 }
+

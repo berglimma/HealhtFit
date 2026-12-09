@@ -232,7 +232,7 @@ object AssistantNotifications {
     }
 
     fun activate(context: Context, wellness: DailyWellness, name: String, userId: String?) {
-        ensureBackgroundDelivery(context, name, userId, requestBatteryExemption = false)
+        ensureBackgroundDelivery(context, name, userId, requestBatteryExemption = true)
         if (!hasNotificationPermission(context)) return
         val day = AssistantRoutineStore.dayKey()
         val prefs = prefs(context)
@@ -346,26 +346,6 @@ object AssistantNotifications {
             id = 1800,
             title = "Treino",
             bodyProvider = { MotivationMessages.eveningTrainingNudgeMessage() },
-        )
-
-        slots += Slot(
-            hour = 10,
-            minute = 0,
-            id = 1010,
-            title = "HealthFit Pulse 💚",
-            bodyProvider = {
-                "Bom dia! Abra o Pulse, veja a comunidade e compartilhe seu treino de hoje."
-            },
-        )
-
-        slots += Slot(
-            hour = 19,
-            minute = 0,
-            id = 1910,
-            title = "HealthFit Pulse 🌙",
-            bodyProvider = {
-                "Antes de dormir: passe no Pulse, curta treinos e mantenha a constância com a galera."
-            },
         )
 
         slots += Slot(
@@ -502,10 +482,6 @@ object AssistantNotifications {
             }
             context.startActivity(intent)
         }
-    }
-
-    fun requestBatteryExemptionForActiveWorkout(context: Context) {
-        maybeRequestBatteryExemption(context)
     }
 
     private fun maybeRequestBatteryExemption(context: Context) {
