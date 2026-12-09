@@ -1,4 +1,4 @@
-HealthFit 1.0.35 (57)
+HealthFit 1.0.36 (58)
 
 What's new in this binary:
 - iPad: fixed black screen by replacing system TabView shell; Tour works again
