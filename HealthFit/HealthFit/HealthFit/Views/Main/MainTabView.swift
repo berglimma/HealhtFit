@@ -155,7 +155,7 @@ struct MainTabView: View {
                 handleScenePhase(phase)
             }
             .onReceive(NotificationCenter.default.publisher(for: .healthFitIPadResumePaint)) { _ in
-                guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+                // Evita lazyTab vazio (só fundo escuro) após background / memory reclaim.
                 loadedTabs.insert(homeTabTag)
                 loadedTabs.insert(selectedTab)
                 syncActiveWorkoutHosting()

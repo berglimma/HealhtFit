@@ -77,15 +77,12 @@ struct HealthFitApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                     Task { await appUpdateService.checkForRequiredUpdate() }
                     StageManagerSupport.repairForegroundWindow()
-                    if UIDevice.current.userInterfaceIdiom == .pad {
-                        NotificationCenter.default.post(name: .healthFitIPadResumePaint, object: nil)
-                    }
+                    // iPhone + iPad: limpa overlay de Natal / re-pinta tabs após background.
+                    NotificationCenter.default.post(name: .healthFitIPadResumePaint, object: nil)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     StageManagerSupport.repairForegroundWindow()
-                    if UIDevice.current.userInterfaceIdiom == .pad {
-                        NotificationCenter.default.post(name: .healthFitIPadResumePaint, object: nil)
-                    }
+                    NotificationCenter.default.post(name: .healthFitIPadResumePaint, object: nil)
                 }
                 .task(priority: .utility) {
                     await Task.yield()

@@ -44,6 +44,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.healthfit.android.R
 import com.healthfit.designsystem.HealthFitColors
 import kotlinx.coroutines.delay
@@ -128,6 +131,19 @@ fun ChristmasGreetingScreen(onFinished: () -> Unit) {
         }
     }
 
+    // Sai do app no meio do vídeo → VideoView fica preto ao voltar. Encerra no STOP.
+    val lifecycleOwner = LocalContext.current as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val owner = lifecycleOwner ?: return@DisposableEffect onDispose { }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                finishNow()
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
     val out = videoOut.value.coerceIn(0f, 1f)
     val logoAmount = logoIn.value.coerceIn(0f, 1f)
     // Vídeo some até 0 — sem residual do Noel.
@@ -139,7 +155,7 @@ fun ChristmasGreetingScreen(onFinished: () -> Unit) {
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = screenFade.value }
-            .background(Color.Black),
+            .background(HealthFitColors.Background),
     ) {
         AndroidView(
             factory = { ctx ->

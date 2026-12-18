@@ -5,6 +5,7 @@ import SwiftUI
 struct ChristmasGreetingVideoView: View {
     let onFinished: () -> Void
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var player: AVPlayer?
     @State private var endObserver: NSObjectProtocol?
     @State private var showEndBadge = false
@@ -13,7 +14,9 @@ struct ChristmasGreetingVideoView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            // Fundo do app (não Color.black puro): se o player falhar no resume,
+            // a tela não fica preta “morta” cobrindo o MainTab.
+            AppTheme.background.ignoresSafeArea()
 
             // Crossfade suave: Papai Noel → logo HealthFit.
             if let player {
@@ -72,9 +75,16 @@ struct ChristmasGreetingVideoView: View {
             withAnimation(.easeOut(duration: 0.55).delay(0.15)) {
                 textAppeared = true
             }
-            // Failsafe iPad: se o player/timer travar, não fica tela preta eterna.
+            // Failsafe: se o player/timer travar, não fica overlay eterno.
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(14))
+                finish()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Só background real — Control Center (.inactive) não deve matar o vídeo.
+            // AVPlayerLayer no resume costuma ficar num frame preto cobrindo o MainTab.
+            if phase == .background {
                 finish()
             }
         }
@@ -345,13 +355,20 @@ private struct ChristmasAVPlayerLayerView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PlayerContainerView {
         let view = PlayerContainerView()
+        view.backgroundColor = .clear
         view.playerLayer.player = player
         view.playerLayer.videoGravity = .resizeAspectFill
+        view.playerLayer.backgroundColor = UIColor.clear.cgColor
         return view
     }
 
     func updateUIView(_ uiView: PlayerContainerView, context: Context) {
         uiView.playerLayer.player = player
+    }
+
+    static func dismantleUIView(_ uiView: PlayerContainerView, coordinator: ()) {
+        uiView.playerLayer.player = nil
+        uiView.playerLayer.backgroundColor = UIColor.clear.cgColor
     }
 
     final class PlayerContainerView: UIView {

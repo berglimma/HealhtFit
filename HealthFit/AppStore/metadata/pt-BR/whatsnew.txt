@@ -1,5 +1,5 @@
+• Correção da tela preta ao sair e voltar ao app (vídeo de Natal e resume)
 • Correção da tela preta no iPad (abas estáveis + Tour)
 • Validação de nome no cadastro e perfil (bloqueia códigos inválidos)
 • Desafio Cardio de Natal: 1 cardio por dia de 06 a 25/12 — conclua e ganhe 30 dias grátis
-• Card do desafio no Dashboard com clima natalino, regras e voucher
 • Melhorias de corrida/caminhada, flyover e estabilidade geral

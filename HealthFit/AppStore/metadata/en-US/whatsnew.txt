@@ -1,5 +1,5 @@
+• Fix black screen when leaving and returning to the app (Christmas video + resume)
 • iPad black-screen fix (stable tabs + in-app Tour)
 • Person-name validation on sign-up and profile (blocks invalid codes)
 • Christmas Cardio Challenge: 1 cardio day from Dec 6–25 — finish for 30 days free
-• Challenge card on the Dashboard with holiday scene, rules, and voucher
 • Running/walking, flyover, and overall stability improvements

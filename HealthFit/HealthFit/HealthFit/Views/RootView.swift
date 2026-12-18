@@ -215,14 +215,14 @@ struct RootView: View {
             shouldPlayChristmasAfterWelcome = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .healthFitIPadResumePaint)) { _ in
-            // iPad: ao voltar de outro app, fecha overlays pretos e garante MainTab.
-            guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+            // Ao voltar de outro app: fecha overlay de Natal (AVPlayerLayer preto) e garante MainTab.
             restoreMainTabIfWelcomeAlreadyCompleted()
-            if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
+            if WelcomeSessionGate.didCompleteWelcomeThisLaunch || UIDevice.current.userInterfaceIdiom == .pad {
                 didCompleteWelcomeForSession = true
                 showWelcomeMotivation = false
                 welcomeContext = nil
                 showChristmasGreeting = false
+                shouldPlayChristmasAfterWelcome = false
             }
             StageManagerSupport.repairForegroundWindow()
         }
@@ -295,12 +295,14 @@ struct RootView: View {
                 authService.flushProfileToCloudIfNeeded()
                 AppIconInactivityService.shared.handleAppEnteredBackground()
             case .inactive:
-                // App switcher no iPad frequentemente NÃO emite .background.
+                // App switcher frequentemente NÃO emite .background.
                 // Só após o MainTab já ter liberado — senão o welcome/Natal do cold start
                 // morre no primeiro inactive (Control Center / gesto).
-                if UIDevice.current.userInterfaceIdiom == .pad,
-                   WelcomeSessionGate.didCompleteWelcomeThisLaunch {
+                if WelcomeSessionGate.didCompleteWelcomeThisLaunch {
                     WelcomeSessionGate.didEnterBackground = true
+                    // Natal vivo no app switcher → frame preto ao voltar (iPhone).
+                    showChristmasGreeting = false
+                    shouldPlayChristmasAfterWelcome = false
                 }
             default:
                 break
