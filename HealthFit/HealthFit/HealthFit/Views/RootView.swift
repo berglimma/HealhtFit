@@ -204,7 +204,14 @@ struct RootView: View {
             Task { @MainActor in
                 await Task.yield()
                 AppIconInactivityService.shared.handleAppBecameActive()
+                // Cold start (inclusive após o iOS matar o app em background): liga os dados
+                // do usuário já durante o welcome — antes o painel abria sem treinos/plano.
+                bindUserScopedServicesIfNeeded()
             }
+        }
+        .onChange(of: authService.currentUser?.id) { _, _ in
+            // Firebase pode resolver o usuário depois do onAppear (ou trocar de conta).
+            bindUserScopedServicesIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: .healthFitDidExplicitLogout)) { _ in
             WelcomeSessionGate.noteExplicitLogout()
@@ -314,6 +321,7 @@ struct RootView: View {
                 if UIDevice.current.userInterfaceIdiom == .pad {
                     unlockIPadMainTabImmediately()
                     wellnessService.configure(for: authService.currentUser)
+                    resumeUserDataAfterAuthInterruption()
                     return
                 }
                 // Blip Firebase (nil→user) ou remount iPad: restaura MainTab, não o welcome.
@@ -324,6 +332,9 @@ struct RootView: View {
                     showWelcomeMotivation = false
                     welcomeContext = nil
                     wellnessService.configure(for: authService.currentUser)
+                    // O ramo `else` abaixo desligou os serviços (bind nil) na interrupção;
+                    // sem religar aqui, treinos/plano/dupla ficavam vazios ao voltar.
+                    resumeUserDataAfterAuthInterruption()
                     return
                 }
                 WelcomeSessionGate.didCompleteWelcomeThisLaunch = false
@@ -473,28 +484,13 @@ struct RootView: View {
         try? await Task.sleep(nanoseconds: 450_000_000)
 
         // Phase 2 — meal plan + light reminders (decode can hitch main; after first interaction window)
-        mealPlanService.bind(userId: authService.currentUser?.id)
-        MealPhotoAnalysisService.shared.bind(userId: authService.currentUser?.id)
-        ClimbingGearService.shared.bind(userId: authService.currentUser?.id)
-        DuoTeamService.shared.bind(
-            userId: authService.currentUser?.id,
-            userName: authService.currentUser?.greetingName,
-            countryCode: authService.currentUser?.countryCode
-        )
-        CoachService.shared.bind(
-            authService: authService,
-            workoutStore: workoutStore,
-            mealPlanService: mealPlanService
-        )
+        bindUserScopedServicesIfNeeded()
         mealPlanService.loadSavedData()
         if let userId = authService.currentUser?.id {
-            Task { await MealPhotoAnalysisService.shared.loadIfNeeded(userId: userId) }
             Task {
                 await authService.syncProfileFromCloudIfNeeded()
                 await authService.syncProfilePhotoFromCloud(userId: userId)
             }
-            Task { await DuoTeamService.shared.loadIfNeeded() }
-            CoachService.shared.start()
             Task { await CoachService.shared.refreshLinkStatusesForPlan() }
         }
         refreshInactivityReminder()
@@ -542,6 +538,12 @@ struct RootView: View {
         )
         if let session = workoutStore.activeSession {
             NotificationService.shared.cancelActiveWorkoutBackgroundReminder(sessionId: session.id)
+        }
+        // Mesmo quando o pipeline completo é pulado (throttle de 2 min): uma leitura
+        // que falhou com a tela bloqueada zera `lastWeeklyFetchAt` e é refeita aqui.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            await healthKitManager.refreshFromHealthKit()
         }
     }
 
@@ -618,6 +620,10 @@ struct RootView: View {
         NotificationService.shared.refreshRecurringNotifications()
         refreshInactivityReminder()
 
+        // Saúde sempre no resume (fora do throttle de 5 min): se o app foi acordado em
+        // background com a tela bloqueada, as métricas não foram lidas e o painel ficava vazio.
+        Task { await healthKitManager.refreshFromHealthKit(force: true) }
+
         let shouldRunHeavy: Bool = {
             guard let last = lastHeavyForegroundAt else { return true }
             return Date().timeIntervalSince(last) >= heavyForegroundMinInterval
@@ -636,7 +642,6 @@ struct RootView: View {
             Task { await CoachService.shared.refreshLinkStatusesForPlan() }
         }
 
-        Task { await healthKitManager.refreshFromHealthKit() }
         ExternalWorkoutSyncService.shared.bind(
             workoutStore: workoutStore,
             athleteName: authService.currentUser?.greetingName
@@ -645,6 +650,47 @@ struct RootView: View {
         bindAppleSleepSync()
         Task { await wellnessService.syncSleepFromAppleHealth() }
         #endif
+    }
+
+    /// Liga (de forma idempotente) os serviços cujos dados são por usuário.
+    /// Seguro chamar várias vezes: só religa o que está desligado ou em outro uid.
+    private func bindUserScopedServicesIfNeeded() {
+        guard authService.isAuthenticated, let user = authService.currentUser else { return }
+        let userId = user.id
+        workoutStore.configureCloudSync(userId: userId)
+        mealPlanService.bind(userId: userId)
+        ClimbingGearService.shared.bind(userId: userId)
+        if MealPhotoAnalysisService.shared.boundUserId != userId {
+            MealPhotoAnalysisService.shared.bind(userId: userId)
+            Task { await MealPhotoAnalysisService.shared.loadIfNeeded(userId: userId) }
+        }
+        if DuoTeamService.shared.boundUserId != userId {
+            DuoTeamService.shared.bind(
+                userId: userId,
+                userName: user.greetingName,
+                countryCode: user.countryCode
+            )
+            Task { await DuoTeamService.shared.loadIfNeeded() }
+        }
+        CoachService.shared.bind(
+            authService: authService,
+            workoutStore: workoutStore,
+            mealPlanService: mealPlanService
+        )
+        CoachService.shared.start()
+    }
+
+    /// Volta de uma interrupção de auth (Firebase nil→user) na mesma sessão:
+    /// religa os serviços e refaz o sync da nuvem que o `bind(nil)` desligou.
+    private func resumeUserDataAfterAuthInterruption() {
+        bindUserScopedServicesIfNeeded()
+        Task { @MainActor in
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard authService.isAuthenticated else { return }
+            syncWellnessCloudHistory()
+            syncWorkoutCloudHistory()
+        }
     }
 
     private func bindAppleSleepSync() {

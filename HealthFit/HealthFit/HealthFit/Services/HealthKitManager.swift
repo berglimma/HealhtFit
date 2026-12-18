@@ -1,6 +1,7 @@
 import Foundation
 import HealthKit
 import Combine
+import UIKit
 
 @MainActor
 final class HealthKitManager: ObservableObject {
@@ -103,15 +104,21 @@ final class HealthKitManager: ObservableObject {
     }
 
     /// Atualiza passos, calorias, BPM e sono a partir do HealthKit (Watch incluso).
-    func refreshFromHealthKit() async {
+    func refreshFromHealthKit(force: Bool = false) async {
         guard isHealthKitAvailable else { return }
         if !isAuthorized {
             await requestAuthorization()
             return
         }
-        await fetchWeeklyMetrics()
+        await fetchWeeklyMetrics(force: force)
         await fetchLatestHeartRate()
         onSleepAnalysisChanged?()
+    }
+
+    /// Com o iPhone bloqueado o Saúde recusa leituras (errorDatabaseInaccessible).
+    /// Consultar nesse estado devolvia 0 e apagava o painel — então nem tenta.
+    private var canReadProtectedHealthData: Bool {
+        UIApplication.shared.isProtectedDataAvailable
     }
 
     /// Aplica métricas ao vivo vindas do Apple Watch (mantém dashboard e treino alinhados).
@@ -151,6 +158,7 @@ final class HealthKitManager: ObservableObject {
             return
         }
         guard isAuthorized else { return }
+        guard canReadProtectedHealthData else { return }
         guard !isRefreshing else { return }
         if !force, let last = lastWeeklyFetchAt,
            Date().timeIntervalSince(last) < Self.weeklyFetchMinInterval {
@@ -171,7 +179,7 @@ final class HealthKitManager: ObservableObject {
         }
 
         let storeBox = UncheckedHKStore(store: healthStore)
-        let metrics = await withTaskGroup(of: DailyHealthMetric.self, returning: [DailyHealthMetric].self) { group in
+        let metrics = await withTaskGroup(of: DailyHealthMetric?.self, returning: [DailyHealthMetric]?.self) { group in
             for window in windows {
                 group.addTask {
                     await HealthKitQueryClient.dayMetrics(
@@ -184,13 +192,23 @@ final class HealthKitManager: ObservableObject {
             }
             var items: [DailyHealthMetric] = []
             items.reserveCapacity(windows.count)
+            var failed = false
             for await item in group {
-                items.append(item)
+                if let item {
+                    items.append(item)
+                } else {
+                    failed = true
+                }
             }
-            return items.sorted { $0.date < $1.date }
+            return failed ? nil : items.sorted { $0.date < $1.date }
         }
 
-        guard !metrics.isEmpty else { return }
+        // Erro/timeout (aparelho bloqueado, Saúde lento no resume): mantém os valores
+        // anteriores em vez de zerar o painel, e libera nova tentativa no próximo resume.
+        guard let metrics, !metrics.isEmpty else {
+            lastWeeklyFetchAt = nil
+            return
+        }
 
         dailyMetrics = metrics
         if let today = metrics.last {
@@ -378,15 +396,22 @@ final class HealthKitManager: ObservableObject {
     }
 
     private func refreshTodayStepsAndCalories() async {
+        // Observer em background com a tela bloqueada: leitura falha → não grava 0.
+        guard canReadProtectedHealthData else { return }
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: .now)
         guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return }
 
-        async let steps = fetchCumulativeSum(.stepCount, unit: .count(), from: start, to: end)
-        async let calories = fetchCumulativeSum(.activeEnergyBurned, unit: .kilocalorie(), from: start, to: end)
+        let store = UncheckedHKStore(store: healthStore)
+        async let steps = HealthKitQueryClient.cumulativeSum(store: store.store, .stepCount, unit: .count(), from: start, to: end)
+        async let calories = HealthKitQueryClient.cumulativeSum(store: store.store, .activeEnergyBurned, unit: .kilocalorie(), from: start, to: end)
         let (stepsValue, caloriesValue) = await (steps, calories)
-        todaySteps = Int(stepsValue)
-        todayCalories = caloriesValue
+        if let stepsValue {
+            todaySteps = Int(stepsValue)
+        }
+        if let caloriesValue {
+            todayCalories = caloriesValue
+        }
     }
 
     private func fetchWorkoutMinutes(from start: Date, to end: Date) async -> Int {
@@ -405,7 +430,7 @@ final class HealthKitManager: ObservableObject {
             unit: unit,
             from: start,
             to: end
-        )
+        ) ?? 0
     }
 
     private func fetchDiscreteAverage(
@@ -420,7 +445,7 @@ final class HealthKitManager: ObservableObject {
             unit: unit,
             from: start,
             to: end
-        )
+        ) ?? 0
     }
 
     private func fetchDiscreteMax(
@@ -435,7 +460,7 @@ final class HealthKitManager: ObservableObject {
             unit: unit,
             from: start,
             to: end
-        )
+        ) ?? 0
     }
 
     private func startHeartRateObserver() {
@@ -578,7 +603,7 @@ private enum HealthKitQueryClient {
         date: Date,
         from start: Date,
         to end: Date
-    ) async -> DailyHealthMetric {
+    ) async -> DailyHealthMetric? {
         async let steps = cumulativeSum(store: store, .stepCount, unit: .count(), from: start, to: end)
         async let calories = cumulativeSum(store: store, .activeEnergyBurned, unit: .kilocalorie(), from: start, to: end)
         async let rhr = discreteAverage(
@@ -590,11 +615,13 @@ private enum HealthKitQueryClient {
         )
         async let minutes = workoutMinutes(store: store, from: start, to: end)
         let (stepsValue, caloriesValue, rhrValue, minutesValue) = await (steps, calories, rhr, minutes)
+        // nil = leitura falhou (não “zero passos”): quem chama preserva o valor anterior.
+        guard let stepsValue, let caloriesValue else { return nil }
         return DailyHealthMetric(
             date: date,
             steps: Int(stepsValue),
             activeCalories: caloriesValue,
-            restingHeartRate: rhrValue,
+            restingHeartRate: rhrValue ?? 0,
             workoutMinutes: minutesValue
         )
     }
@@ -605,7 +632,7 @@ private enum HealthKitQueryClient {
         unit: HKUnit,
         from start: Date,
         to end: Date
-    ) async -> Double {
+    ) async -> Double? {
         await statistic(store: store, identifier, unit: unit, from: start, to: end, kind: .sum)
     }
 
@@ -615,7 +642,7 @@ private enum HealthKitQueryClient {
         unit: HKUnit,
         from start: Date,
         to end: Date
-    ) async -> Double {
+    ) async -> Double? {
         await statistic(store: store, identifier, unit: unit, from: start, to: end, kind: .average)
     }
 
@@ -625,7 +652,7 @@ private enum HealthKitQueryClient {
         unit: HKUnit,
         from start: Date,
         to end: Date
-    ) async -> Double {
+    ) async -> Double? {
         await statistic(store: store, identifier, unit: unit, from: start, to: end, kind: .max)
     }
 
@@ -658,18 +685,25 @@ private enum HealthKitQueryClient {
         from start: Date,
         to end: Date,
         kind: StatisticKind
-    ) async -> Double {
+    ) async -> Double? {
         guard let type = HKQuantityType.quantityType(forIdentifier: identifier) else { return 0 }
 
-        return await withTimeout(fallback: 0) { resume in
+        // Timeout → nil (falha), não 0: senão o resume lento zera o painel.
+        return await withTimeout(fallback: Double?.none) { resume in
             let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
             let query = HKStatisticsQuery(
                 quantityType: type,
                 quantitySamplePredicate: predicate,
                 options: kind.options
             ) { _, result, error in
-                if error != nil {
-                    resume(0)
+                if let error {
+                    // Sem amostras no período é um "zero" legítimo; o resto (bloqueado,
+                    // sem permissão, Saúde indisponível) é falha.
+                    if (error as? HKError)?.code == .errorNoData {
+                        resume(0)
+                    } else {
+                        resume(nil)
+                    }
                     return
                 }
                 resume(kind.value(from: result, unit: unit))

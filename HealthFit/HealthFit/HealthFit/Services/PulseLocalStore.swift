@@ -848,7 +848,7 @@ final class PulseLocalStore: ObservableObject {
     /// Incorpora perfis remotos sem apagar dados locais mais ricos (cidade/estado/bio).
     func mergePeople(_ remote: [PulsePerson]) {
         guard !remote.isEmpty else { return }
-        var byId = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0) })
+        var byId = Dictionary(people.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for person in remote {
             if var local = byId[person.id] {
                 if local.displayName != person.displayName, !person.displayName.isEmpty {
@@ -1390,7 +1390,7 @@ final class PulseLocalStore: ObservableObject {
         let cloudBlocks = await remoteBlocks
 
         if !cloudPosts.isEmpty {
-            var byId = Dictionary(uniqueKeysWithValues: posts.map { ($0.id, $0) })
+            var byId = Dictionary(posts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for remote in cloudPosts {
                 if var local = byId[remote.id] {
                     local.remoteMediaURL = remote.remoteMediaURL ?? local.remoteMediaURL
@@ -1410,7 +1410,7 @@ final class PulseLocalStore: ObservableObject {
         }
 
         if !cloudStories.isEmpty {
-            var byId = Dictionary(uniqueKeysWithValues: stories.map { ($0.id, $0) })
+            var byId = Dictionary(stories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for remote in cloudStories {
                 if var local = byId[remote.id] {
                     local.remoteMediaURL = remote.remoteMediaURL ?? local.remoteMediaURL

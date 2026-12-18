@@ -26,7 +26,7 @@ final class MealPlanService: ObservableObject {
     private let customMenuKey = "healthfit_custom_menu"
     private let userMealLibraryKey = "healthfit_user_meal_library"
     private let purchaseStatsKey = "healthfit_shopping_purchase_stats"
-    private var boundUserId: String?
+    private(set) var boundUserId: String?
 
     private enum ScopedKey {
         static let plan = "meal_plan"

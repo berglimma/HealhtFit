@@ -15,7 +15,7 @@ final class DuoTeamService: ObservableObject {
     @Published var lastError: String?
     @Published private(set) var isLoading = false
 
-    private var boundUserId: String?
+    private(set) var boundUserId: String?
     private var boundUserName: String = "Atleta"
     private var boundCountryCode: String?
     private var boundPhotoURL: String?
@@ -1610,11 +1610,13 @@ final class DuoTeamService: ObservableObject {
         remote: [DuoTeamMember],
         local: [DuoTeamMember]
     ) -> [DuoTeamMember] {
+        // Mesmo uid duplicado no local derrubava o app (uniqueKeysWithValues).
         let localByUid = Dictionary(
-            uniqueKeysWithValues: local.compactMap { member -> (String, DuoTeamMember)? in
+            local.compactMap { member -> (String, DuoTeamMember)? in
                 guard let uid = member.uid else { return nil }
                 return (uid, member)
-            }
+            },
+            uniquingKeysWith: { first, _ in first }
         )
         return remote.map { remoteMember in
             guard let uid = remoteMember.uid, let localMember = localByUid[uid] else {

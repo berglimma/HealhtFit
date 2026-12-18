@@ -10,7 +10,7 @@ final class MealPhotoAnalysisService: ObservableObject {
     @Published private(set) var isSaving = false
     @Published private(set) var isLoading = false
 
-    private var boundUserId: String?
+    private(set) var boundUserId: String?
     private var didLoadFromCloud = false
 
     private enum ScopedKey {

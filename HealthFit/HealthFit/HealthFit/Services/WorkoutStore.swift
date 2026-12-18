@@ -100,6 +100,12 @@ final class WorkoutStore: ObservableObject {
     private var exerciseLastProgressAt: Date?
     private var lastActivePersistAt: Date?
     private var cloudUserId: String?
+    /// Incrementado a cada troca de usuário: leituras async de disco iniciadas para
+    /// outro uid são descartadas (antes, fora de ordem, gravavam fichas de exemplo
+    /// por cima das reais e zeravam o histórico).
+    private var persistedStateGeneration = 0
+    /// Leitura em andamento do namespace do usuário (ver `performDeferredCatalogBootstrap`).
+    private var scopedReloadTask: Task<Void, Never>?
     /// Persistência no tick do cronômetro (evita JSON+UserDefaults a cada 1s travando a UI).
     private static let activePersistMinInterval: TimeInterval = 15
 
@@ -112,7 +118,8 @@ final class WorkoutStore: ObservableObject {
         let previous = cloudUserId
         cloudUserId = userId
         if previous != userId {
-            Task { await reloadScopedPersistedState() }
+            persistedStateGeneration &+= 1
+            scopedReloadTask = Task { await reloadScopedPersistedState() }
         }
     }
 
@@ -204,7 +211,7 @@ final class WorkoutStore: ObservableObject {
             }
 
             // Empurra fichas locais que ainda não existem (ou estão mais novas) na nuvem.
-            let remoteById = Dictionary(uniqueKeysWithValues: remoteSheets.map { ($0.id, $0) })
+            let remoteById = Dictionary(remoteSheets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for sheet in workoutSheets where sheet.isCloudSyncable {
                 if let remote = remoteById[sheet.id], remote.updatedAt >= sheet.updatedAt {
                     continue
@@ -217,7 +224,7 @@ final class WorkoutStore: ObservableObject {
     }
 
     private func mergeSheets(local: [WorkoutSheet], remote: [WorkoutSheet]) -> [WorkoutSheet] {
-        var byId = Dictionary(uniqueKeysWithValues: local.map { ($0.id, $0) })
+        var byId = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for remoteSheet in remote where remoteSheet.isCloudSyncable {
             if let existing = byId[remoteSheet.id] {
                 if remoteSheet.updatedAt > existing.updatedAt {
@@ -244,6 +251,7 @@ final class WorkoutStore: ObservableObject {
         let historyKey = self.historyKey
         let sampleTitles = Self.sampleWorkoutTitles
         let uid = cloudUserId
+        let generation = persistedStateGeneration
         let maxHistory = Self.maxLocalHistorySessions
 
         let decoded = await Task.detached(priority: .userInitiated) { () -> (sheets: [WorkoutSheet]?, history: [WorkoutSession]?, compactedHistory: Bool) in
@@ -271,10 +279,12 @@ final class WorkoutStore: ObservableObject {
             return (sheets, history, compactedHistory)
         }.value
 
-        if let sheets = decoded.sheets {
+        // Usuário ligado durante a leitura: `reloadScopedPersistedState` é a fonte certa.
+        let isCurrent = generation == persistedStateGeneration
+        if isCurrent, let sheets = decoded.sheets {
             workoutSheets = sheets
         }
-        if let history = decoded.history {
+        if isCurrent, let history = decoded.history {
             sessionHistory = history
             if let latest = history.compactMap({ $0.endedAt ?? $0.startedAt }).max() {
                 NotificationService.shared.migrateLastWorkoutDateIfNeeded(latest)
@@ -294,6 +304,13 @@ final class WorkoutStore: ObservableObject {
     private func performDeferredCatalogBootstrap() async {
         await Task.yield()
         try? await Task.sleep(nanoseconds: 250_000_000)
+
+        // Espera a leitura das fichas do usuário: senão `isEmpty` aqui (ainda vazio)
+        // semeava exemplos e `saveData()` gravava por cima das fichas reais.
+        while let pending = scopedReloadTask {
+            await pending.value
+            if scopedReloadTask == pending { break }
+        }
 
         if workoutSheets.isEmpty {
             // First install: only standard sample programs (not the full guided catalog).
@@ -2082,6 +2099,7 @@ final class WorkoutStore: ObservableObject {
         let storageKey = self.storageKey
         let historyKey = self.historyKey
         let uid = cloudUserId
+        let generation = persistedStateGeneration
         let maxHistory = Self.maxLocalHistorySessions
 
         let decoded = await Task.detached(priority: .userInitiated) { () -> (sheets: [WorkoutSheet]?, history: [WorkoutSession]?, compactedHistory: Bool) in
@@ -2103,9 +2121,14 @@ final class WorkoutStore: ObservableObject {
             return (sheets, history, compactedHistory)
         }.value
 
+        // Outra troca de usuário aconteceu durante a leitura: resultado obsoleto.
+        guard generation == persistedStateGeneration, uid == cloudUserId else { return }
+
         if let sheets = decoded.sheets {
             workoutSheets = sheets
-        } else if cloudUserId != nil {
+        } else if uid != nil {
+            // Conta sem fichas salvas: exemplos. Seguro pelo guard acima — grava no
+            // namespace do mesmo `uid` que foi lido (antes podia ser outro usuário).
             workoutSheets = Self.sampleWorkouts
             saveData()
         }
@@ -2115,7 +2138,7 @@ final class WorkoutStore: ObservableObject {
             if decoded.compactedHistory {
                 saveHistory()
             }
-        } else if cloudUserId != nil {
+        } else if uid != nil {
             sessionHistory = []
         }
     }
