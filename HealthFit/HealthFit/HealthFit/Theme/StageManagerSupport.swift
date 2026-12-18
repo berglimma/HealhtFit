@@ -18,7 +18,7 @@ enum StageManagerSupport {
 
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }
-            for window in windowScene.windows {
+            for window in windowScene.windows where isAppContentWindow(window) {
                 // Não pinta o fundo da UIWindow no iPad — conflita com Stage Manager / compositor.
                 if UIDevice.current.userInterfaceIdiom != .pad {
                     window.backgroundColor = bg
@@ -27,6 +27,17 @@ enum StageManagerSupport {
                 window.overrideUserInterfaceStyle = .dark
             }
         }
+    }
+
+    /// Só a janela do app (nível normal). Janelas do sistema — `UITextEffectsWindow`
+    /// (teclado/texto, nível 10, transparente) e afins — ficam ACIMA do conteúdo:
+    /// pintar o fundo delas de `Background` cobria o app inteiro com a cor de fundo
+    /// (tela escura sem tab bar ao voltar do background depois de abrir o teclado).
+    @MainActor
+    private static func isAppContentWindow(_ window: UIWindow) -> Bool {
+        guard window.windowLevel == .normal else { return false }
+        let name = String(describing: type(of: window))
+        return !name.hasPrefix("UIText") && !name.contains("Keyboard")
     }
 
     /// Só garante key window visível — sem alterar frames (isso gerava tela preta no iPad).
@@ -43,10 +54,10 @@ enum StageManagerSupport {
         let list = targets.isEmpty ? scenes : targets
 
         for scene in list {
-            let candidates = scene.windows.filter { $0.rootViewController != nil && !$0.isHidden }
+            let candidates = scene.windows.filter { isAppContentWindow($0) && $0.rootViewController != nil && !$0.isHidden }
             let window = candidates.first(where: \.isKeyWindow)
                 ?? candidates.max(by: { ($0.rootViewController?.view.subviews.count ?? 0) < ($1.rootViewController?.view.subviews.count ?? 0) })
-                ?? scene.windows.first(where: { $0.rootViewController != nil })
+                ?? scene.windows.first(where: { isAppContentWindow($0) && $0.rootViewController != nil })
             guard let window else { continue }
             window.isHidden = false
             window.alpha = 1
