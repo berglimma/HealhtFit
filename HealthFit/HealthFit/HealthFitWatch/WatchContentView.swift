@@ -280,14 +280,19 @@ struct WatchContentView: View {
                 .tag(0)
 
             TabView {
-                activeMetricsPage
                 if workoutManager.isWaterSportMode {
+                    // Surf / Kite: números grandes primeiro e Pausar/Encerrar logo abaixo
+                    // (antes eram 3 deslizes até os botões, difícil com a tela molhada).
+                    waterSportMainPage
+                    sessionControlsPage
                     waterSportStatsPage
+                    if workoutManager.isKitesurfMode {
+                        KiteSpotBuddyWatchRootView(workoutManager: workoutManager)
+                    }
+                } else {
+                    activeMetricsPage
+                    sessionControlsPage
                 }
-                if workoutManager.isKitesurfMode {
-                    KiteSpotBuddyWatchRootView(workoutManager: workoutManager)
-                }
-                sessionControlsPage
             }
             .tabViewStyle(.verticalPage)
             .tag(1)
@@ -339,7 +344,81 @@ struct WatchContentView: View {
         }
     }
 
-    /// Página dedicada — mesma experiência para Surf e Kitesurf (funções espelhadas).
+    /// Tela principal do Surf / Kite: o que o atleta precisa ver no meio da sessão,
+    /// grande e legível — altura do último salto, tempo, km e hora (+ velocidade média).
+    private var waterSportMainPage: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 4) {
+                Image(systemName: workoutManager.isKitesurfMode ? "wind" : "figure.surfing")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.cyan)
+                if workoutManager.isPaused {
+                    Text("PAUSADO")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(.orange)
+                }
+                Spacer(minLength: 0)
+                TimelineView(.everyMinute) { context in
+                    Text(context.date, format: .dateTime.hour().minute())
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                }
+            }
+
+            VStack(spacing: 0) {
+                Text(workoutManager.waterJumpCount > 0
+                     ? String(format: "%.1f", workoutManager.waterLastJumpMeters)
+                     : "--")
+                    .font(.system(size: 46, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.cyan)
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                Text("m · ÚLTIMO SALTO")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 6) {
+                waterMainStat(formatDuration(workoutManager.workoutElapsedSeconds), "TEMPO")
+                waterMainStat(
+                    String(format: "%.1f", workoutManager.waterDistanceMeters / 1000),
+                    "KM"
+                )
+            }
+            .padding(.top, 2)
+
+            Text(String(
+                format: "Média %.0f km/h · Máx %.1f m · %d saltos",
+                workoutManager.waterAverageSpeedKmh,
+                workoutManager.waterMaxJumpMeters,
+                workoutManager.waterJumpCount
+            ))
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 4)
+    }
+
+    private func waterMainStat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 0) {
+            Text(value)
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(label)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Detalhes / sensores do Surf e Kitesurf (página secundária).
     private var waterSportStatsPage: some View {
         ScrollView {
             VStack(spacing: 8) {

@@ -86,6 +86,17 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     @Published var waterGPSLatitude: Double?
     @Published var waterGPSLongitude: Double?
     @Published var waterGPSPointCount: Int = 0
+    /// Distância no mar somada no próprio Watch — não depende do iPhone por perto
+    /// (antes só o iPhone somava; fora do alcance a rota parava nos primeiros km).
+    @Published var waterDistanceMeters: Double = 0
+    /// Horário do último salto (tela principal do Kite).
+    @Published var waterLastJumpAt: Date?
+
+    /// Velocidade média da sessão (km/h) — distância do Watch / tempo ativo.
+    var waterAverageSpeedKmh: Double {
+        guard workoutElapsedSeconds > 0 else { return 0 }
+        return waterDistanceMeters / Double(workoutElapsedSeconds) * 3.6
+    }
     /// Ejeção de água do alto-falante (Surf / Kite / Natação).
     @Published var isEjectingWater = false
     @Published var waterEjectionStatus = ""
@@ -156,6 +167,14 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     private var lastWaterGPSAccepted: CLLocation?
     private var lastWaterGPSFlushAt: Date = .distantPast
     private var isWaterGPSTracking = false
+    /// Rota no Saúde (HKWorkoutRoute) gravada pelo Watch durante Surf / Kite.
+    private var waterRouteBuilder: HKWorkoutRouteBuilder?
+    private var waterRoutePendingInsert: [CLLocation] = []
+    /// Altímetro: histórico curto (base antes da decolagem) e pico durante o salto.
+    private var waterAltitudeHistory: [(at: Date, meters: Double)] = []
+    private var takeoffBaselineAltitude: Double?
+    private var peakAltitudeDuringAir: Double?
+    private var landingDetectedAt: Date?
     /// GPS leve para ritmo/velocidade do cronômetro segmentado (terra).
     private var isLandCardioGPSTracking = false
     private var landCardioRecentSpeeds: [Double] = []
@@ -633,6 +652,25 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         registerWaterJump(heightMeters: height, peakG: peak, airtime: nil, automatic: false)
     }
 
+    /// Estado da HKWorkoutSession mudou por fora do app (botões físicos / sistema).
+    fileprivate func handleWorkoutSessionStateChange(
+        _ state: HKWorkoutSessionState,
+        sessionId: ObjectIdentifier
+    ) {
+        // Só a sessão atual: a anterior também avisa `.ended` quando é trocada.
+        guard isActive, let current = hkWorkoutSession, ObjectIdentifier(current) == sessionId else { return }
+        switch state {
+        case .paused:
+            if !isPaused { setPaused(true, notifyPhone: true) }
+        case .running:
+            if isPaused { setPaused(false, notifyPhone: true) }
+        case .ended, .stopped:
+            stopWorkout()
+        default:
+            break
+        }
+    }
+
     func togglePause() {
         guard isActive else { return }
         setPaused(!isPaused, notifyPhone: true)
@@ -701,6 +739,8 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     }
 
     func stopWorkout() {
+        let wasWaterSport = isWaterSportMode
+        let waterTotals = (distance: waterDistanceMeters, jumps: waterJumpCount, maxJump: waterMaxJumpMeters)
         isActive = false
         isPaused = false
         isCardioWorkout = false
@@ -719,10 +759,17 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         workoutClockTimer?.invalidate()
         workoutClockTimer = nil
         stopRestCountdown()
-        sendToPhone([
+        var stopPayload: [String: Any] = [
             "action": "watchStoppedSession",
             "timestamp": Date().timeIntervalSince1970
-        ])
+        ]
+        if wasWaterSport {
+            // Totais do Watch: o iPhone usa como piso se perdeu pontos fora do alcance.
+            stopPayload["waterDistanceMeters"] = waterTotals.distance
+            stopPayload["waterJumpCount"] = waterTotals.jumps
+            stopPayload["waterMaxJumpMeters"] = waterTotals.maxJump
+        }
+        sendToPhone(stopPayload)
         resetWorkoutState()
         sendMetricsToPhone()
         // Volta a vigiar assim que a sessão termina.
@@ -775,6 +822,10 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         waterGPSLatitude = nil
         waterGPSLongitude = nil
         waterGPSPointCount = 0
+        waterDistanceMeters = 0
+        waterLastJumpAt = nil
+        waterRoutePendingInsert = []
+        waterAltitudeHistory = []
         waterSetupModeName = ""
         waterSetupBoardName = ""
         isSwimmingMode = false
@@ -865,6 +916,9 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         isInAir = false
         possibleTakeoffAltitude = nil
         possibleTakeoffTime = nil
+        takeoffBaselineAltitude = nil
+        peakAltitudeDuringAir = nil
+        landingDetectedAt = nil
         peakGDuringAir = 1
         peakGyroDuringAir = 0
     }
@@ -878,6 +932,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         let height = max(0.3, heightMeters)
         let peak = max(1, peakG)
         waterJumpCount += 1
+        waterLastJumpAt = Date()
         waterLastJumpMeters = height
         waterMaxJumpMeters = max(waterMaxJumpMeters, height)
         waterPeakG = 1
@@ -890,6 +945,8 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         WKInterfaceDevice.current().play(automatic ? .success : .click)
         var payload: [String: Any] = [
             "action": "waterSportJump",
+            // O mesmo evento sai por sendMessage e transferUserInfo — o iPhone ignora o repetido.
+            "jumpId": UUID().uuidString,
             "heightMeters": height,
             "peakG": peak,
             "timestamp": Date().timeIntervalSince1970,
@@ -1620,6 +1677,9 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
             readTypes.insert(strokeCount)
             shareTypes.insert(strokeCount)
         }
+        // Rota GPS do Surf / Kite no Saúde.
+        readTypes.insert(HKSeriesType.workoutRoute())
+        shareTypes.insert(HKSeriesType.workoutRoute())
         if let workout = HKObjectType.workoutType() as HKObjectType? {
             readTypes.insert(workout)
         }
@@ -1715,6 +1775,9 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         ]
         if let lastHeartRateSampleAt {
             payload["heartRateSampleAt"] = lastHeartRateSampleAt.timeIntervalSince1970
+        }
+        if isWaterSportMode {
+            payload["waterDistanceMeters"] = waterDistanceMeters
         }
         if isSwimmingMode {
             payload["action"] = "swimMetrics"
@@ -1843,10 +1906,22 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         }
         let end = Date()
         hkSession.end()
+        flushWaterRouteBuilder()
+        let routeBuilder = waterRouteBuilder
+        waterRouteBuilder = nil
         if let builder = hkLiveBuilder {
             builder.endCollection(withEnd: end) { _, _ in
-                builder.finishWorkout { _, _ in }
+                builder.finishWorkout { workout, _ in
+                    guard let routeBuilder else { return }
+                    if let workout {
+                        routeBuilder.finishRoute(with: workout, metadata: nil) { _, _ in }
+                    } else {
+                        routeBuilder.discard()
+                    }
+                }
             }
+        } else {
+            routeBuilder?.discard()
         }
         hkWorkoutSession = nil
         hkLiveBuilder = nil
@@ -1998,6 +2073,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
                         this.waterBaselineAltitude = alt
                     }
                     this.waterRelativeAltitude = alt - (this.waterBaselineAltitude ?? 0)
+                    this.recordWaterAltitudeSample(this.waterRelativeAltitude)
                 }
             }
         }
@@ -2027,61 +2103,122 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         evaluateWaterJump(accelG: accelMag, gyroRadPerSec: gyroMag)
     }
 
-    /// Detecta salto com acelerômetro + giroscópio (DeviceMotion).
+    /// Histórico curto do altímetro (base antes da decolagem) + pico durante o salto.
+    private func recordWaterAltitudeSample(_ meters: Double) {
+        let now = Date()
+        waterAltitudeHistory.append((now, meters))
+        waterAltitudeHistory.removeAll { now.timeIntervalSince($0.at) > Self.altitudeHistoryWindow }
+        if isInAir {
+            peakAltitudeDuringAir = max(peakAltitudeDuringAir ?? meters, meters)
+            evaluateAltitudeLanding()
+        }
+    }
+
+    private static let altitudeHistoryWindow: TimeInterval = 8
+    /// Kite big air pode passar de 8 s no ar; acima disso descarta.
+    private static let maxAirborneSeconds: TimeInterval = 14
+    /// Barômetro atrasa ~1 s: segue lendo o pico depois do impacto do pouso.
+    private static let landingSettleSeconds: TimeInterval = 1.3
+    private static let minJumpRiseMeters = 0.5
+    private static let maxPlausibleJumpMeters = 35.0
+
+    /// Média da altitude antes da decolagem (ignora o último 0,5 s, já subindo).
+    private func baselineAltitudeBeforeTakeoff(at takeoff: Date) -> Double {
+        let window = waterAltitudeHistory.filter {
+            let age = takeoff.timeIntervalSince($0.at)
+            return age >= 0.5 && age <= 5
+        }
+        guard !window.isEmpty else { return waterRelativeAltitude }
+        return window.map(\.meters).reduce(0, +) / Double(window.count)
+    }
+
+    /// Decolagem por acelerômetro + giroscópio; altura pelo altímetro (pico − base).
+    /// Antes: altura pelo tempo no ar (queda livre) — com a vela segurando no ar e o
+    /// pouso lido ao contrário, saía 14 m (teto) em saltos bem menores.
     private func evaluateWaterJump(accelG: Double, gyroRadPerSec: Double) {
         guard isActive, isWaterSportMode, !isPaused else { return }
 
-        // Decolagem: pico de aceleração e/ou giroscópio ativo
         let takeoffByAccel = accelG > 2.6
         let takeoffByGyro = accelG > 1.7 && gyroRadPerSec > 3.2
-        if !isInAir, takeoffByAccel || takeoffByGyro {
+        if !isInAir {
+            guard takeoffByAccel || takeoffByGyro else { return }
+            guard Date().timeIntervalSince(lastAutoJumpAt) > 1.25 else { return }
+            let now = Date()
             isInAir = true
-            possibleTakeoffAltitude = waterRelativeAltitude
-            possibleTakeoffTime = .now
+            possibleTakeoffTime = now
+            takeoffBaselineAltitude = baselineAltitudeBeforeTakeoff(at: now)
+            possibleTakeoffAltitude = takeoffBaselineAltitude
+            peakAltitudeDuringAir = waterRelativeAltitude
+            landingDetectedAt = nil
             peakGDuringAir = accelG
             peakGyroDuringAir = gyroRadPerSec
             return
         }
 
-        guard isInAir else { return }
         peakGDuringAir = max(peakGDuringAir, accelG)
         peakGyroDuringAir = max(peakGyroDuringAir, gyroRadPerSec)
+        let now = Date()
+        let airSoFar = possibleTakeoffTime.map { now.timeIntervalSince($0) } ?? 0
 
-        // Pouso: acel. baixa de novo (queda “suavizada”)
-        if accelG < 0.55 {
-            finalizeAirborneJumpIfValid()
-        } else if let t0 = possibleTakeoffTime, Date().timeIntervalSince(t0) > 4.5 {
-            // Timeout aéreo — descarta ou finaliza se houve rotação forte
-            if peakGyroDuringAir > 4.0, peakGDuringAir > 2.2 {
-                finalizeAirborneJumpIfValid()
-            } else {
-                resetAirborneJumpState()
+        // Impacto do pouso (prancha batendo na água).
+        if landingDetectedAt == nil, airSoFar >= 0.6, accelG > 2.0 {
+            landingDetectedAt = now
+        }
+        if let landed = landingDetectedAt, now.timeIntervalSince(landed) >= Self.landingSettleSeconds {
+            // Puxão da vela no ar também passa de 2 g: se o altímetro ainda mostra o
+            // atleta no alto, não era pouso — segue medindo o pico.
+            if let base = takeoffBaselineAltitude, let peak = peakAltitudeDuringAir,
+               peak - base >= 1.0,
+               waterRelativeAltitude >= base + (peak - base) * 0.6,
+               airSoFar <= Self.maxAirborneSeconds {
+                landingDetectedAt = nil
+                return
             }
+            finalizeAirborneJumpIfValid()
+            return
+        }
+        if airSoFar > Self.maxAirborneSeconds {
+            finalizeAirborneJumpIfValid()
+        }
+    }
+
+    /// Pouso pelo altímetro: depois de subir, voltou para perto da base.
+    private func evaluateAltitudeLanding() {
+        guard isInAir, landingDetectedAt == nil,
+              let base = takeoffBaselineAltitude,
+              let peak = peakAltitudeDuringAir else { return }
+        let rise = peak - base
+        guard rise >= Self.minJumpRiseMeters else { return }
+        if waterRelativeAltitude <= base + rise * 0.35 {
+            landingDetectedAt = Date()
         }
     }
 
     private func finalizeAirborneJumpIfValid() {
         guard isInAir else { return }
-        let t0 = possibleTakeoffTime ?? .now
-        let air = Date().timeIntervalSince(t0)
-        let takeoffAlt = possibleTakeoffAltitude ?? waterRelativeAltitude
-        let heightFromAlt = max(0, waterRelativeAltitude - takeoffAlt)
-        let half = max(0.1, air / 2)
-        let heightFromAir = 0.5 * 9.81 * half * half
-        let heightFromG = max(0.3, (peakGDuringAir - 1.0) * 0.55)
-        let height = max(0.35, min(max(heightFromAlt, max(heightFromAir * 0.85, heightFromG)), 14))
-
         defer { resetAirborneJumpState() }
+        let t0 = possibleTakeoffTime ?? .now
+        let landedAt = landingDetectedAt ?? .now
+        let air = max(0, landedAt.timeIntervalSince(t0))
+        guard air >= 0.4 else { return }
 
-        // Mínimo de ar / cooldown anti-duplo
-        guard air >= 0.28 else { return }
-        guard Date().timeIntervalSince(lastAutoJumpAt) > 1.25 else { return }
-
-        // Exige evidência real de salto (não só tremor)
-        let looksLikeJump = heightFromAlt >= 0.35
-            || air >= 0.4
-            || (peakGDuringAir >= 2.8 && peakGyroDuringAir >= 2.5)
-        guard looksLikeJump else { return }
+        let height: Double
+        if CMAltimeter.isRelativeAltitudeAvailable(),
+           let base = takeoffBaselineAltitude,
+           let peak = peakAltitudeDuringAir {
+            let rise = peak - base
+            guard rise >= Self.minJumpRiseMeters else { return }
+            // Teto físico pelo tempo no ar (sem vela seria o máximo possível): corta
+            // picos de pressão de onda/rajada que não cabem no tempo de voo.
+            let half = air / 2
+            let ballisticCeiling = 0.5 * 9.81 * half * half
+            height = min(rise, max(ballisticCeiling, 1.0), Self.maxPlausibleJumpMeters)
+        } else {
+            // Sem altímetro: estimativa conservadora pelo tempo no ar.
+            let half = air / 2
+            height = min(0.6 * 0.5 * 9.81 * half * half, 20)
+            guard height >= Self.minJumpRiseMeters else { return }
+        }
 
         lastAutoJumpAt = .now
         registerWaterJump(
@@ -2185,6 +2322,11 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         guard !isWaterGPSTracking else { return }
         isWaterGPSTracking = true
         waterGPSPendingBatch = []
+        waterRoutePendingInsert = []
+        waterDistanceMeters = 0
+        if hkWorkoutSession != nil {
+            waterRouteBuilder = HKWorkoutRouteBuilder(healthStore: healthStore, device: nil)
+        }
         lastWaterGPSAccepted = nil
         lastWaterGPSFlushAt = .now
         waterGPSPointCount = 0
@@ -2211,6 +2353,8 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         if flush {
             flushWaterGPSBatch(force: true)
         }
+        // Rota: o builder é finalizado junto com o HKWorkout em `stopLiveWorkoutSession`.
+        flushWaterRouteBuilder()
         isWaterGPSTracking = false
         lastWaterGPSAccepted = nil
         waterGPSPendingBatch = []
@@ -2371,6 +2515,17 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
             if moved < 3, dt < 2.0 { return }
         }
 
+        if let last = lastWaterGPSAccepted, !isPaused {
+            let moved = location.distance(from: last)
+            if moved >= 1 {
+                waterDistanceMeters += moved
+            }
+        }
+        waterRoutePendingInsert.append(location)
+        if waterRoutePendingInsert.count >= 10 {
+            flushWaterRouteBuilder()
+        }
+
         lastWaterGPSAccepted = location
         waterGPSLatitude = location.coordinate.latitude
         waterGPSLongitude = location.coordinate.longitude
@@ -2404,6 +2559,16 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         }
     }
 
+    private func flushWaterRouteBuilder() {
+        guard let builder = waterRouteBuilder, !waterRoutePendingInsert.isEmpty else {
+            if waterRouteBuilder == nil { waterRoutePendingInsert = [] }
+            return
+        }
+        let batch = waterRoutePendingInsert
+        waterRoutePendingInsert = []
+        builder.insertRouteData(batch) { _, _ in }
+    }
+
     private func flushWaterGPSBatch(force: Bool) {
         guard !waterGPSPendingBatch.isEmpty else { return }
         if !force, Date().timeIntervalSince(lastWaterGPSFlushAt) < 1.5,
@@ -2415,6 +2580,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         lastWaterGPSFlushAt = .now
         sendToPhone([
             "action": "waterSportGPSBatch",
+            "batchId": UUID().uuidString,
             "points": batch,
             "timestamp": Date().timeIntervalSince1970
         ])
@@ -2816,7 +2982,13 @@ extension WatchWorkoutManager: HKWorkoutSessionDelegate {
         from fromState: HKWorkoutSessionState,
         date: Date
     ) {
-        // Sessão de natação mantém o app em modo treino na água.
+        // Pausar/retomar/encerrar pelo sistema (ex.: botão Ação + botão lateral no Ultra,
+        // que funcionam com a Trava de Água) chegam aqui. Antes eram ignorados: a sessão
+        // do Saúde pausava, mas o app seguia contando e não dava para encerrar.
+        let sessionId = ObjectIdentifier(workoutSession)
+        mainActorBox?.run { manager in
+            manager.handleWorkoutSessionStateChange(toState, sessionId: sessionId)
+        }
     }
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {

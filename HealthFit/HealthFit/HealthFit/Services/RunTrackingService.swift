@@ -372,10 +372,10 @@ final class RunTrackingService: NSObject, ObservableObject {
     }
 
     private func accept(_ location: CLLocation) {
-        // Surf/Kite: se o Watch está mandando GPS recente, ignora o iPhone (em terra).
-        if prefersWatchGPS,
-           let watchAt = lastWatchGPSAt,
-           Date().timeIntervalSince(watchAt) < 45 {
+        // Surf/Kite: depois que o Watch mandou GPS, o iPhone (parado na praia) não entra
+        // mais na rota. Antes voltava após 45 s sem ponto do Watch (fora do alcance) e o
+        // ponto da praia, mais novo, fazia descartar toda a fila do mar que chegava depois.
+        if prefersWatchGPS, lastWatchGPSAt != nil {
             return
         }
         _ = ingest(location)
@@ -384,6 +384,12 @@ final class RunTrackingService: NSObject, ObservableObject {
     /// Injeta pontos GPS vindos do Apple Watch (rota no mar).
     func ingestWatchGPSPoints(_ points: [WatchGPSRoutePoint]) {
         guard isTracking, !points.isEmpty else { return }
+        // Sobras de uma sessão anterior na fila do Watch ficam de fora.
+        let sessionStart = sessionStartDate?.addingTimeInterval(-10) ?? .distantPast
+        let points = points
+            .filter { $0.location.timestamp >= sessionStart }
+            .sorted { $0.location.timestamp < $1.location.timestamp }
+        guard !points.isEmpty else { return }
         prefersWatchGPS = true
         let previousPaused = isPaused
         for point in points {
@@ -538,10 +544,8 @@ final class RunTrackingService: NSObject, ObservableObject {
         activity: inout RunningActivityState,
         steps: inout Int
     ) -> Bool {
-        // Surf/Kite: se o Watch está mandando GPS recente, ignora o iPhone (em terra).
-        if prefersWatchGPS,
-           let watchAt = lastWatchGPSAt,
-           Date().timeIntervalSince(watchAt) < 45 {
+        // Surf/Kite: depois que o Watch mandou GPS, o iPhone não entra mais na rota.
+        if prefersWatchGPS, lastWatchGPSAt != nil {
             return false
         }
         let elapsedSinceStart = sessionStartDate.map { location.timestamp.timeIntervalSince($0) } ?? 0

@@ -78,6 +78,19 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
     /// Batch de GPS do Watch (Surf / Kitesurf) — rota na água quando o iPhone fica em terra.
     @Published private(set) var lastWatchGPSBatch: [WatchGPSRoutePoint] = []
     @Published private(set) var watchGPSBatchTick: Int = 0
+    /// Fila de pontos/saltos do Watch ainda não consumidos pela sessão ativa.
+    /// Antes só o último lote ficava guardado: quando a fila do transferUserInfo chegava
+    /// de uma vez (Watch voltando ao alcance), o `onChange` via só o último e a rota
+    /// do mar se perdia (ex.: 30 km velejados → 3 km gravados).
+    private var pendingWatchGPSPoints: [WatchGPSRoutePoint] = []
+    private var pendingWatchJumps: [(height: Double, peakG: Double, airtime: Double?)] = []
+    /// O Watch manda cada evento por sendMessage E transferUserInfo — ignora o repetido.
+    private var seenWatchEventIds: Set<String> = []
+    private var seenWatchEventOrder: [String] = []
+    /// Distância somada pelo próprio Watch (Surf / Kite), atualizada nas métricas.
+    @Published private(set) var watchWaterDistanceMeters: Double = 0
+    /// Totais finais enviados pelo Watch ao encerrar Surf / Kite.
+    private(set) var watchFinalWaterTotals: (distanceMeters: Double, jumps: Int, maxJumpMeters: Double)?
     /// Rounds AMRAP reportados pelo Apple Watch (CrossFit).
     @Published private(set) var watchCrossFitRounds: Int = 0
     @Published private(set) var watchCrossFitRoundsTick: Int = 0
@@ -690,6 +703,41 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
         return isWatchConnected && (session?.isReachable == true)
     }
 
+    /// Entrega (e esvazia) os pontos GPS do Watch recebidos desde a última leitura.
+    func drainWatchGPSPoints() -> [WatchGPSRoutePoint] {
+        let points = pendingWatchGPSPoints
+        pendingWatchGPSPoints = []
+        return points
+    }
+
+    /// Entrega (e esvazia) os saltos do Watch recebidos desde a última leitura.
+    func drainWatchJumps() -> [(height: Double, peakG: Double, airtime: Double?)] {
+        let jumps = pendingWatchJumps
+        pendingWatchJumps = []
+        return jumps
+    }
+
+    /// Lê e limpa os totais finais do Watch (usado ao gravar a sessão).
+    func consumeWatchFinalWaterTotals() -> (distanceMeters: Double, jumps: Int, maxJumpMeters: Double)? {
+        let totals = watchFinalWaterTotals
+        watchFinalWaterTotals = nil
+        return totals
+    }
+
+    /// `true` se o evento já foi processado (mesmo id chegou pelo outro canal).
+    private func isDuplicateWatchEvent(_ message: [String: Any], key: String) -> Bool {
+        guard let id = message[key] as? String, !id.isEmpty else { return false }
+        if seenWatchEventIds.contains(id) { return true }
+        seenWatchEventIds.insert(id)
+        seenWatchEventOrder.append(id)
+        if seenWatchEventOrder.count > 4_000 {
+            let drop = seenWatchEventOrder.prefix(1_000)
+            seenWatchEventOrder.removeFirst(1_000)
+            seenWatchEventIds.subtract(drop)
+        }
+        return false
+    }
+
     private func clearWatchMetrics() {
         watchHeartRate = 0
         lastWatchHeartRateAt = nil
@@ -1007,11 +1055,12 @@ extension WatchConnectivityManager: WCSessionDelegate {
             }
         }
 
-        if action == "waterSportJump" {
+        if action == "waterSportJump", !isDuplicateWatchEvent(message, key: "jumpId") {
             let height = Self.double(from: message, key: "heightMeters") ?? 1
             let peakG = Self.double(from: message, key: "peakG") ?? 1.5
             let airtime = Self.double(from: message, key: "airtimeSeconds")
             lastWatchJumpEvent = (height, peakG, airtime)
+            pendingWatchJumps.append((height, peakG, airtime))
             watchJumpTick += 1
         }
         if action == "tennisBurst" {
@@ -1027,13 +1076,22 @@ extension WatchConnectivityManager: WCSessionDelegate {
                 lastWatchAccelG = g
             }
         }
-        if action == "waterSportGPSBatch" {
+        if action == "waterSportGPSBatch", !isDuplicateWatchEvent(message, key: "batchId") {
             ingestWatchGPSBatch(from: message)
+        }
+        if let waterMeters = Self.double(from: message, key: "waterDistanceMeters"), waterMeters >= 0 {
+            watchWaterDistanceMeters = max(watchWaterDistanceMeters, waterMeters)
         }
         if action == "requestPhoneSync" {
             Task { _ = await attemptSyncWithWatch() }
         }
         if action == "watchAckStarted" || action == "watchStartedSession" {
+            // Totais de Surf/Kite da sessão anterior não valem mais (a fila de pontos é
+            // filtrada pelo horário de início no RunTrackingService).
+            watchWaterDistanceMeters = 0
+            watchFinalWaterTotals = nil
+            // Saltos atrasados da sessão anterior (chegaram depois de gravar) não entram na nova.
+            pendingWatchJumps = []
             startRetryTask?.cancel()
             startRetryTask = nil
             isWorkoutActiveOnWatch = true
@@ -1053,6 +1111,14 @@ extension WatchConnectivityManager: WCSessionDelegate {
             watchCrossFitRoundsTick += 1
         }
         if action == "watchStoppedSession" {
+            if let meters = Self.double(from: message, key: "waterDistanceMeters") {
+                watchFinalWaterTotals = (
+                    max(0, meters),
+                    Self.int(from: message, key: "waterJumpCount") ?? 0,
+                    Self.double(from: message, key: "waterMaxJumpMeters") ?? 0
+                )
+                watchWaterDistanceMeters = max(watchWaterDistanceMeters, meters)
+            }
             isWorkoutActiveOnWatch = false
             isWatchSessionPaused = false
             lastWorkoutName = ""
@@ -1214,6 +1280,10 @@ extension WatchConnectivityManager: WCSessionDelegate {
         }
         guard !points.isEmpty else { return }
         lastWatchGPSBatch = points
+        pendingWatchGPSPoints.append(contentsOf: points)
+        if pendingWatchGPSPoints.count > 40_000 {
+            pendingWatchGPSPoints.removeFirst(pendingWatchGPSPoints.count - 40_000)
+        }
         watchGPSBatchTick += 1
     }
 }

@@ -857,11 +857,8 @@ struct ActiveCardioView: View {
                     try? await Task.sleep(for: .milliseconds(280))
                     guard finishedSession == nil, !isFinishing else { return }
                     startSessionHardwareIfVisible()
-                    if isWaterSport, !watchConnectivity.lastWatchGPSBatch.isEmpty {
-                        runTracker.ingestWatchGPSPoints(watchConnectivity.lastWatchGPSBatch)
-                        if isKitesurf, let last = watchConnectivity.lastWatchGPSBatch.last {
-                            spotBuddy.updateLocation(last.location)
-                        }
+                    if isWaterSport {
+                        ingestPendingWatchWaterSportEvents()
                     }
                     try? await Task.sleep(for: .milliseconds(220))
                     guard finishedSession == nil, !isFinishing else { return }
@@ -899,12 +896,7 @@ struct ActiveCardioView: View {
         }
         .onChange(of: watchConnectivity.watchGPSBatchTick) { _, tick in
             guard isWaterSport, tick > 0 else { return }
-            let batch = watchConnectivity.lastWatchGPSBatch
-            guard !batch.isEmpty else { return }
-            runTracker.ingestWatchGPSPoints(batch)
-            if isKitesurf, let last = batch.last {
-                spotBuddy.updateLocation(last.location)
-            }
+            ingestPendingWatchWaterSportEvents()
         }
         .onChange(of: watchConnectivity.watchSwimLapTick) { _, tick in
             guard isSwimming, tick > lastWatchSwimLapTick else { return }
@@ -914,13 +906,7 @@ struct ActiveCardioView: View {
         .onChange(of: watchConnectivity.watchJumpTick) { _, tick in
             guard isWaterSport, tick > lastWatchJumpTick else { return }
             lastWatchJumpTick = tick
-            if let event = watchConnectivity.lastWatchJumpEvent {
-                jumpMetrics.ingestWatchJump(
-                    heightMeters: event.height,
-                    peakG: event.peakG,
-                    airtime: event.airtime
-                )
-            }
+            ingestPendingWatchWaterSportEvents()
         }
         .onChange(of: watchConnectivity.lastWatchAccelG) { _, g in
             if isWaterSport, g > 0 {
@@ -2503,19 +2489,33 @@ struct ActiveCardioView: View {
         workoutStore.updateCalories(liveCalories)
     }
 
+    /// Consome TODA a fila do Watch (pontos GPS + saltos). Antes só o último lote/salto
+    /// era lido no `onChange` — fila chegando de uma vez perdia a rota e saltos.
+    private func ingestPendingWatchWaterSportEvents() {
+        guard isWaterSport else { return }
+        let points = watchConnectivity.drainWatchGPSPoints()
+        if !points.isEmpty {
+            runTracker.ingestWatchGPSPoints(points)
+            if isKitesurf, let last = points.last {
+                spotBuddy.updateLocation(last.location)
+            }
+        }
+        for event in watchConnectivity.drainWatchJumps() {
+            jumpMetrics.ingestWatchJump(
+                heightMeters: event.height,
+                peakG: event.peakG,
+                airtime: event.airtime
+            )
+        }
+    }
+
     private func pollWatchWaterSportEvents() {
         guard isWaterSport else { return }
         let tick = watchConnectivity.watchJumpTick
         if tick > lastWatchJumpTick {
             lastWatchJumpTick = tick
-            if let event = watchConnectivity.lastWatchJumpEvent {
-                jumpMetrics.ingestWatchJump(
-                    heightMeters: event.height,
-                    peakG: event.peakG,
-                    airtime: event.airtime
-                )
-            }
         }
+        ingestPendingWatchWaterSportEvents()
         if watchConnectivity.lastWatchAccelG > 0 {
             jumpMetrics.ingestWatchAcceleration(watchConnectivity.lastWatchAccelG)
         }
@@ -3092,6 +3092,12 @@ struct ActiveCardioView: View {
             workoutStore.resumeActiveWorkout()
         }
 
+        // Surf/Kite: pontos e saltos do Watch que ainda estão na fila entram antes de fechar.
+        ingestPendingWatchWaterSportEvents()
+        let watchWaterTotals = isWaterSport ? watchConnectivity.consumeWatchFinalWaterTotals() : nil
+        let watchWaterKm = isWaterSport
+            ? max(watchWaterTotals?.distanceMeters ?? 0, watchConnectivity.watchWaterDistanceMeters) / 1000
+            : 0
         runTracker.stop()
         jumpMetrics.stop()
         rowingMetrics.stop()
@@ -3135,7 +3141,8 @@ struct ActiveCardioView: View {
         // Outdoor GPS: persiste km real (rota/odômetro), com fallback de passos se o GPS falhou.
         let distanceKm: Double = {
             if isOutdoorGPS {
-                let gpsKm = max(routeKm, trackerKm)
+                // Surf/Kite: o Watch soma a distância no mar mesmo fora do alcance do iPhone.
+                let gpsKm = max(routeKm, trackerKm, watchWaterKm)
                 if trackingModality.usesFootTracking {
                     return RunTrackingMath.reconciledOutdoorDistanceKm(
                         gpsKm: gpsKm,
