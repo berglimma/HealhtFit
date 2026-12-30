@@ -3094,9 +3094,13 @@ struct ActiveCardioView: View {
 
         // Surf/Kite: pontos e saltos do Watch que ainda estão na fila entram antes de fechar.
         ingestPendingWatchWaterSportEvents()
-        let watchWaterTotals = isWaterSport ? watchConnectivity.consumeWatchFinalWaterTotals() : nil
+        let watchWaterTotals = isWaterSport
+            ? watchConnectivity.consumeWatchFinalWaterTotals(
+                since: workoutStore.activeSession?.startedAt ?? .distantPast
+            )
+            : nil
         let watchWaterKm = isWaterSport
-            ? max(watchWaterTotals?.distanceMeters ?? 0, watchConnectivity.watchWaterDistanceMeters) / 1000
+            ? (watchWaterTotals?.distanceMeters ?? 0) / 1000
             : 0
         runTracker.stop()
         jumpMetrics.stop()

@@ -91,6 +91,8 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
     @Published private(set) var watchWaterDistanceMeters: Double = 0
     /// Totais finais enviados pelo Watch ao encerrar Surf / Kite.
     private(set) var watchFinalWaterTotals: (distanceMeters: Double, jumps: Int, maxJumpMeters: Double)?
+    /// Quando a distância/totais do Watch foram atualizados (descarta sobra de sessão anterior).
+    private var watchWaterUpdatedAt: Date = .distantPast
     /// Rounds AMRAP reportados pelo Apple Watch (CrossFit).
     @Published private(set) var watchCrossFitRounds: Int = 0
     @Published private(set) var watchCrossFitRoundsTick: Int = 0
@@ -718,9 +720,20 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
     }
 
     /// Lê e limpa os totais finais do Watch (usado ao gravar a sessão).
-    func consumeWatchFinalWaterTotals() -> (distanceMeters: Double, jumps: Int, maxJumpMeters: Double)? {
-        let totals = watchFinalWaterTotals
+    func consumeWatchFinalWaterTotals(since sessionStart: Date) -> (distanceMeters: Double, jumps: Int, maxJumpMeters: Double)? {
+        // Totais que chegaram antes do início desta sessão são da anterior (ex.: aviso de
+        // encerramento atrasado do Watch).
+        let isCurrent = watchWaterUpdatedAt >= sessionStart
+        var totals = isCurrent ? watchFinalWaterTotals : nil
+        if let current = totals {
+            totals = (max(current.distanceMeters, watchWaterDistanceMeters), current.jumps, current.maxJumpMeters)
+        } else if isCurrent, watchWaterDistanceMeters > 0 {
+            totals = (watchWaterDistanceMeters, 0, 0)
+        }
+        // Sessão gravada: a distância não pode vazar para a próxima (Watch fora do alcance
+        // no início da próxima não manda o ack que zera).
         watchFinalWaterTotals = nil
+        watchWaterDistanceMeters = 0
         return totals
     }
 
@@ -1081,6 +1094,7 @@ extension WatchConnectivityManager: WCSessionDelegate {
         }
         if let waterMeters = Self.double(from: message, key: "waterDistanceMeters"), waterMeters >= 0 {
             watchWaterDistanceMeters = max(watchWaterDistanceMeters, waterMeters)
+            watchWaterUpdatedAt = Date()
         }
         if action == "requestPhoneSync" {
             Task { _ = await attemptSyncWithWatch() }
@@ -1118,6 +1132,7 @@ extension WatchConnectivityManager: WCSessionDelegate {
                     Self.double(from: message, key: "waterMaxJumpMeters") ?? 0
                 )
                 watchWaterDistanceMeters = max(watchWaterDistanceMeters, meters)
+                watchWaterUpdatedAt = Date()
             }
             isWorkoutActiveOnWatch = false
             isWatchSessionPaused = false

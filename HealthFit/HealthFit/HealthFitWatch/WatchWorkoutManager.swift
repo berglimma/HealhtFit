@@ -175,6 +175,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     private var takeoffBaselineAltitude: Double?
     private var peakAltitudeDuringAir: Double?
     private var landingDetectedAt: Date?
+    private var lastLocalPauseChangeAt: Date = .distantPast
     /// GPS leve para ritmo/velocidade do cronômetro segmentado (terra).
     private var isLandCardioGPSTracking = false
     private var landCardioRecentSpeeds: [Double] = []
@@ -659,7 +660,12 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     ) {
         // Só a sessão atual: a anterior também avisa `.ended` quando é trocada.
         guard isActive, let current = hkWorkoutSession, ObjectIdentifier(current) == sessionId else { return }
+        // Eco do próprio pause()/resume() do app chega atrasado: tocar Pausar e Retomar
+        // rápido faria o eco do "pausado" pausar de novo.
+        let isEchoOfLocalChange = Date().timeIntervalSince(lastLocalPauseChangeAt) < 2
         switch state {
+        case .paused where isEchoOfLocalChange, .running where isEchoOfLocalChange:
+            break
         case .paused:
             if !isPaused { setPaused(true, notifyPhone: true) }
         case .running:
@@ -680,6 +686,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     func setPaused(_ paused: Bool, notifyPhone: Bool) {
         guard isActive, isPaused != paused else { return }
         isPaused = paused
+        lastLocalPauseChangeAt = Date()
         if isPaused {
             pauseStartedAt = Date()
             resetAirborneJumpState()
